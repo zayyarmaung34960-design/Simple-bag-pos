@@ -27,24 +27,36 @@ import {
   onSnapshot
 } from 'firebase/firestore';
 
-// Fallback CSS injection to guarantee Card Grid & Phone/Tablet Mod never break
+// Fallback CSS injection to guarantee Card Grid & Tablet/Phone Mod never overflow
 if (!document.getElementById('bagpos-fallback-css')) {
   const st = document.createElement('style');
   st.id = 'bagpos-fallback-css';
   st.textContent = `
-    .cat-bar { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 8px; }
-    .cat-chip { padding: 5px 11px; border-radius: 99px; border: 1px solid #cbd5e1; background: #f8fafc; font-size: 11.5px; font-weight: 700; color: #64748b; cursor: pointer; white-space: nowrap; }
-    .cat-chip.active { background: #701a75; color: #fff; border-color: #701a75; }
-    .prod-grid { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)) !important; gap: 10px !important; }
+    html, body { max-width: 100vw !important; overflow-x: hidden !important; }
+    .container { width: 100% !important; max-width: 1360px !important; margin: 0 auto !important; padding: 8px 10px 45px !important; }
+    .grid-2 { display: grid !important; grid-template-columns: minmax(0, 1fr) !important; gap: 12px !important; width: 100% !important; max-width: 100% !important; }
+    .grid-2 > * { min-width: 0 !important; max-width: 100% !important; }
+    body.tablet-mode .grid-2 { grid-template-columns: minmax(0, 1.3fr) minmax(310px, 1fr) !important; align-items: start !important; }
+    body.tablet-mode #pos-cart-panel { position: sticky !important; top: 62px !important; min-width: 0 !important; max-width: 100% !important; }
+    body.tablet-mode #pos-cart-panel .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
+    .card { min-width: 0 !important; max-width: 100% !important; }
+    .field { min-width: 0 !important; }
+    .field input, .field select { width: 100% !important; min-width: 0 !important; }
+    .cat-bar { display: flex !important; gap: 6px !important; overflow-x: auto !important; padding-bottom: 8px !important; margin-bottom: 8px !important; max-width: 100% !important; }
+    .cat-chip { padding: 5px 11px !important; border-radius: 99px !important; border: 1px solid #cbd5e1 !important; background: #f8fafc !important; font-size: 11.5px !important; font-weight: 700 !important; color: #64748b !important; cursor: pointer !important; white-space: nowrap !important; flex-shrink: 0 !important; }
+    .cat-chip.active { background: #701a75 !important; color: #fff !important; border-color: #701a75 !important; }
+    .prod-grid { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)) !important; gap: 9px !important; width: 100% !important; }
     body.phone-mode .prod-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
-    .prod-item { border: 1.5px solid #cbd5e1 !important; border-radius: 12px !important; padding: 10px !important; background: #ffffff !important; cursor: pointer; display: flex !important; flex-direction: column !important; justify-content: space-between !important; }
+    .prod-item { border: 1.5px solid #cbd5e1 !important; border-radius: 12px !important; padding: 10px !important; background: #ffffff !important; cursor: pointer !important; display: flex !important; flex-direction: column !important; justify-content: space-between !important; min-width: 0 !important; }
     .prod-item.low-stock { border-color: #fca5a5 !important; background: #fef2f2 !important; }
-    .prod-brand { font-size: 10px; font-weight: 700; color: #92400e; background: #fef3c7; padding: 2px 6px; border-radius: 6px; display: inline-block; margin-bottom: 4px; width: fit-content; }
-    .prod-name { font-size: 13px; font-weight: 800; color: #0f172a; line-height: 1.35; }
-    .prod-price { font-size: 14px; font-weight: 800; color: #701a75; }
-    .phone-float-bar { position: fixed; bottom: 12px; left: 12px; right: 12px; background: #4a044e; color: #fff; padding: 12px 16px; border-radius: 14px; display: flex; justify-content: space-between; align-items: center; z-index: 60; box-shadow: 0 10px 25px rgba(0,0,0,0.3); font-weight: 800; font-size: 14px; cursor: pointer; }
+    .prod-brand { font-size: 10px !important; font-weight: 700 !important; color: #92400e !important; background: #fef3c7 !important; padding: 2px 6px !important; border-radius: 6px !important; display: inline-block !important; margin-bottom: 4px !important; width: fit-content !important; max-width: 100% !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; }
+    .prod-name { font-size: 12.5px !important; font-weight: 800 !important; color: #0f172a !important; line-height: 1.35 !important; word-break: break-word !important; }
+    .prod-variant { font-size: 10.5px !important; font-weight: 700 !important; color: #701a75 !important; margin-top: 2px !important; }
+    .prod-meta { font-size: 11px !important; color: #64748b !important; margin-top: 3px !important; }
+    .prod-price { font-size: 13.5px !important; font-weight: 800 !important; color: #701a75 !important; }
+    .qty-pill-num { min-width: 32px !important; text-align: center !important; padding: 3px 5px !important; border-radius: 7px !important; border: 1px solid #cbd5e1 !important; background: #fff !important; font-weight: 800 !important; font-size: 12.5px !important; cursor: pointer !important; }
+    .phone-float-bar { position: fixed !important; bottom: 12px !important; left: 12px !important; right: 12px !important; background: #4a044e !important; color: #fff !important; padding: 12px 16px !important; border-radius: 14px !important; display: flex !important; justify-content: space-between !important; align-items: center !important; z-index: 60 !important; box-shadow: 0 10px 25px rgba(0,0,0,0.3) !important; font-weight: 800 !important; font-size: 14px !important; cursor: pointer !important; }
     body.tablet-mode .phone-float-bar { display: none !important; }
-    body.tablet-mode .grid-2 { grid-template-columns: 1.45fr 1fr !important; align-items: start !important; }
   `;
   document.head.appendChild(st);
 }
@@ -1120,7 +1132,7 @@ function renderPOS(el) {
 
   el.innerHTML = `
     <div class="grid-2">
-      <div class="card">
+      <div class="card" style="min-width:0; max-width:100%;">
         <div class="card-title">
           <span>👜 အိတ်နှင့် ဆက်စပ်ပစ္စည်း ရွေးချယ်ရန်</span>
           ${store.state.heldOrders.length > 0 ? `<button id="btn-resume-hold" class="btn btn-xs btn-outline">⏸️ ဆိုင်းထားစာရင်း (${store.state.heldOrders.length})</button>` : ''}
@@ -1134,7 +1146,7 @@ function renderPOS(el) {
         </div>
         <div id="pos-prod-grid" class="prod-grid"></div>
       </div>
-      <div class="card" id="pos-cart-panel"></div>
+      <div class="card" id="pos-cart-panel" style="min-width:0; max-width:100%;"></div>
     </div>
 
     <div id="phone-float-cart" class="phone-float-bar" style="display:none;"></div>
