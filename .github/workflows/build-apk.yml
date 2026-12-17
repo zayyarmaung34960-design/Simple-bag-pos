@@ -49,6 +49,7 @@ jobs:
         run: |
           node -e '
             const fs = require("fs");
+            const APP_ID = "com.simplepos.bag";
             let clientId = (process.env.SECRET_WEB_CLIENT_ID || "").trim();
             if (fs.existsSync("google-services.json")) {
               try {
@@ -71,9 +72,12 @@ jobs:
             ];
             fs.writeFileSync(".env", envLines.join("\n") + "\n");
             const capCfg = {
-              appId: "com.simplepos.bag",
+              appId: APP_ID,
               appName: "Simple Bag POS",
               webDir: "dist",
+              server: {
+                androidScheme: "https"
+              },
               plugins: {
                 GoogleAuth: {
                   scopes: ["profile", "email"],
@@ -90,19 +94,47 @@ jobs:
           npm install --no-audit --no-fund --legacy-peer-deps
           npm run build
 
-      - name: Add Android, Custom Boutique Bag App Icon & Native Resources
+      - name: Add Android, Scanner/Bluetooth Permissions & Bag Barcode App Icon
         run: |
-          npx cap add android
-          sed -i "s|</resources>|    <string name=\"server_client_id\">${{ env.CLIENT_ID }}</string>\n</resources>|" android/app/src/main/res/values/strings.xml
-          if [ -f "node_modules/@codetrix-studio/capacitor-google-auth/android/build.gradle" ]; then
-            sed -i 's/android {/android {\n    namespace "com.codetrixstudio.capacitor.GoogleAuth"/' node_modules/@codetrix-studio/capacitor-google-auth/android/build.gradle
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          if ! grep -q "server_client_id" android/app/src/main/res/values/strings.xml; then
+            sed -i "s|</resources>|    <string name=\"server_client_id\">${{ env.CLIENT_ID }}</string>\n</resources>|" android/app/src/main/res/values/strings.xml
+          fi
+          GOOGLE_GRADLE="node_modules/@codetrix-studio/capacitor-google-auth/android/build.gradle"
+          if [ -f "$GOOGLE_GRADLE" ] && ! grep -q "namespace " "$GOOGLE_GRADLE"; then
+            sed -i 's/android {/android {\n    namespace "com.codetrixstudio.capacitor.GoogleAuth"/' "$GOOGLE_GRADLE"
           fi
           if [ -f "google-services.json" ]; then
             cp google-services.json android/app/google-services.json
           fi
 
-          python3 -c '
+          python3 - << 'PY'
           import os, zlib, struct, math
+
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          with open(manifest_path, "r", encoding="utf-8") as f:
+              manifest = f.read()
+
+          entries = [
+              ("android.permission.CAMERA", '<uses-permission android:name="android.permission.CAMERA" />'),
+              ('android.hardware.camera"', '<uses-feature android:name="android.hardware.camera" android:required="false" />'),
+              ("android.hardware.camera.autofocus", '<uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />'),
+              ('android.permission.BLUETOOTH"', '<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />'),
+              ("android.permission.BLUETOOTH_ADMIN", '<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />'),
+              ("android.permission.ACCESS_FINE_LOCATION", '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />'),
+              ("android.permission.BLUETOOTH_SCAN", '<uses-permission android:name="android.permission.BLUETOOTH_SCAN" />'),
+              ("android.permission.BLUETOOTH_CONNECT", '<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />'),
+              ("android.permission.VIBRATE", '<uses-permission android:name="android.permission.VIBRATE" />'),
+              ("android.permission.ACCESS_NETWORK_STATE", '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />'),
+          ]
+          missing = [tag for key, tag in entries if key not in manifest]
+          if missing:
+              block = "\n    ".join(missing) + "\n\n    <application"
+              manifest = manifest.replace("<application", block, 1)
+              with open(manifest_path, "w", encoding="utf-8") as f:
+                  f.write(manifest)
 
           def write_png(path, size):
               rows = []
@@ -110,32 +142,30 @@ jobs:
                   row = bytearray([0])
                   t = y / size
                   for x in range(size):
-                      # Royal plum-burgundy gradient background
                       r = int(112 * (1 - t) + 74 * t)
                       g = int(26 * (1 - t) + 4 * t)
                       b = int(117 * (1 - t) + 78 * t)
-
-                      # Handbag handle arch (top)
-                      hx = (x - size * 0.50) / (size * 0.16)
-                      hy = (y - size * 0.36) / (size * 0.16)
+                      nx, ny = x / size, y / size
+                      hx = (nx - 0.50) / 0.16
+                      hy = (ny - 0.34) / 0.15
                       dist_h = math.sqrt(hx * hx + hy * hy)
-                      if 0.72 <= dist_h <= 1.0 and y <= size * 0.38:
+                      if 0.70 <= dist_h <= 1.0 and ny <= 0.36:
                           r, g, b = 251, 191, 36
-
-                      # Handbag body trapezoid
-                      if size * 0.37 <= y <= size * 0.74:
-                          prog = (y - size * 0.37) / (size * 0.37)
-                          half_w = size * (0.23 + 0.05 * prog)
-                          if abs(x - size * 0.50) <= half_w:
+                      if 0.35 <= ny <= 0.76:
+                          prog = (ny - 0.35) / 0.41
+                          half_w = 0.24 + 0.06 * prog
+                          if abs(nx - 0.50) <= half_w:
                               r, g, b = 253, 244, 255
-                              # Flap line
-                              if abs(y - (size * 0.50 + abs(x - size * 0.50) * 0.18)) <= size * 0.015:
+                              if abs(ny - (0.48 + abs(nx - 0.50) * 0.18)) <= 0.014:
                                   r, g, b = 217, 119, 6
-
-                      # Gold center clasp
-                      if abs(x - size * 0.50) <= size * 0.045 and abs(y - size * 0.53) <= size * 0.045:
+                              if 0.59 <= ny <= 0.71 and 0.35 <= nx <= 0.65:
+                                  col = int((nx - 0.35) / 0.03)
+                                  if col in (0, 2, 3, 5, 7, 9):
+                                      r, g, b = 74, 4, 78
+                              if 0.642 <= ny <= 0.662 and 0.30 <= nx <= 0.70:
+                                  r, g, b = 245, 158, 11
+                      if abs(nx - 0.50) <= 0.045 and abs(ny - 0.50) <= 0.042:
                           r, g, b = 245, 158, 11
-
                       row.extend([r, g, b, 255])
                   rows.append(bytes(row))
               raw = b"".join(rows)
@@ -151,7 +181,7 @@ jobs:
           for folder, sz in sizes.items():
               for name in ["ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"]:
                   write_png(f"android/app/src/main/res/{folder}/{name}", sz)
-          '
+          PY
 
           npx cap sync android
 
@@ -193,8 +223,8 @@ jobs:
       - name: Publish Direct APK Link to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: Simple Bag POS v1.0.${{ github.run_number }}
+          tag_name: v2.0.${{ github.run_number }}
+          name: Simple Bag POS v2.0.${{ github.run_number }}
           make_latest: true
           body: |
             ### 🔑 Firebase SHA-1 Fingerprint:
