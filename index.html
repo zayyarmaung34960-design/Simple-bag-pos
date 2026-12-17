@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#701a75" />
-    <title>Simple Bag POS - အိတ်မျိုးစုံဆိုင် POS</title>
+    <title>Simple Bag POS - အိတ်မျိုးစုံဆိုင် Barcode POS</title>
     <style id="bagpos-core-css">
       :root {
         --primary: #701a75;
@@ -20,6 +20,7 @@
         --muted: #64748b;
         --border: #cbd5e1;
         --danger: #dc2626;
+        --danger-bg: #fef2f2;
       }
       * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
       html, body {
@@ -70,7 +71,7 @@
 
       .container { width: 100%; max-width: 1380px; margin: 0 auto; padding: 8px 10px 44px; }
 
-      /* Strict Non-Overflow Phone Mode vs Tablet Mode Layouts */
+      /* Strict Non-Overflow Phone Mode vs Tablet Mode */
       .grid-2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; width: 100%; max-width: 100%; }
       .grid-2 > * { min-width: 0; max-width: 100%; }
       body.tablet-mode .grid-2 { grid-template-columns: minmax(0, 1.3fr) minmax(310px, 1fr); align-items: start; }
@@ -94,7 +95,7 @@
       .kpi-label { font-size: 10.5px; color: var(--muted); font-weight: 700; }
       .kpi-val { font-size: 15px; font-weight: 800; margin-top: 2px; word-break: break-word; }
 
-      /* Cards & Forms */
+      /* Generic Card & Forms */
       .card { background: #fff; border-radius: 14px; padding: 13px; border: 1px solid #e2e8f0; box-shadow: 0 2px 8px rgba(0,0,0,0.04); margin-bottom: 12px; min-width: 0; max-width: 100%; }
       .card-title { font-size: 14.5px; font-weight: 800; margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 7px; }
       .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
@@ -107,7 +108,7 @@
 
       /* Barcode Scanner Toolbar */
       .scan-toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; background: var(--primary-bg); border: 1px solid #f0abfc; padding: 8px 10px; border-radius: 11px; margin-bottom: 9px; }
-      .scan-status { font-size: 11.5px; font-weight: 700; padding: 4px 9px; border-radius: 99px; background: #fff; border: 1px solid #e879f9; color: var(--primary-dark); display: inline-flex; align-items: center; gap: 5px; }
+      .scan-status { font-size: 11.5px; font-weight: 700; padding: 4px 9px; border-radius: 99px; background: #fff; border: 1px solid #f0abfc; color: var(--primary-dark); display: inline-flex; align-items: center; gap: 5px; }
       .scan-status.warn { background: #fef3c7; border-color: #fcd34d; color: #92400e; }
       .pricecheck-on { background: #0369a1 !important; color: #fff !important; border-color: #0369a1 !important; }
 
@@ -116,15 +117,15 @@
       .cat-chip { padding: 5px 11px; border-radius: 99px; border: 1px solid var(--border); background: #f8fafc; font-size: 11.5px; font-weight: 700; color: var(--muted); cursor: pointer; white-space: nowrap; flex-shrink: 0; }
       .cat-chip.active { background: var(--primary); color: #fff; border-color: var(--primary); }
 
-      /* Bag Cards */
+      /* Bag Product Cards */
       .prod-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 9px; width: 100%; }
       .prod-item { border: 1.5px solid #cbd5e1; border-radius: 12px; padding: 10px; background: #fff; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 2px 5px rgba(15,23,42,0.03); min-width: 0; }
-      .prod-item:hover { border-color: var(--primary); background: #fdf4ff; }
+      .prod-item:hover { border-color: var(--primary); background: var(--primary-bg); }
       .prod-item:active { transform: scale(0.98); border-color: var(--primary); background: var(--primary-bg); }
       .prod-item.low-stock { border-color: #fca5a5; background: #fef2f2; }
       .prod-brand { font-size: 10px; font-weight: 700; color: #92400e; background: #fef3c7; padding: 2px 6px; border-radius: 6px; display: inline-block; margin-bottom: 4px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .prod-name { font-size: 12.5px; font-weight: 800; color: #0f172a; line-height: 1.35; word-break: break-word; }
-      .prod-variant { font-size: 10.5px; font-weight: 700; color: #701a75; margin-top: 2px; word-break: break-word; }
+      .prod-variant { font-size: 10.5px; font-weight: 700; color: #701a75; margin-top: 2px; }
       .prod-code { font-size: 10px; color: #475569; font-family: 'Courier New', monospace; margin-top: 2px; word-break: break-all; }
       .prod-meta { font-size: 11px; color: var(--muted); margin-top: 3px; }
       .prod-price { font-size: 13.5px; font-weight: 800; color: var(--primary); }
@@ -160,14 +161,13 @@
       .cam-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
       .cam-hint { font-size: 11.5px; color: #475569; background: #f1f5f9; padding: 8px 10px; border-radius: 9px; margin-top: 8px; line-height: 1.5; }
 
-      /* Bag Hang-Tag Barcode Stickers */
-      .label-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; }
-      .barcode-label { border: 1.5px dashed #94a3b8; border-radius: 10px; padding: 9px; text-align: center; background: #fff; color: #000; page-break-inside: avoid; break-inside: avoid; }
+      /* Barcode Hang-Tag / Sticker Labels */
+      .label-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+      .barcode-label { border: 1.5px dashed #94a3b8; border-radius: 8px; padding: 8px; text-align: center; background: #fff; color: #000; page-break-inside: avoid; break-inside: avoid; }
       .barcode-label svg { width: 100%; max-width: 190px; height: 48px; display: block; margin: 4px auto; }
 
       /* Receipt Paper */
       .receipt-paper { background: #fff; border: 1.5px dashed #94a3b8; padding: 14px; font-family: 'Courier New', monospace; font-size: 12px; color: #000; border-radius: 8px; }
-      .receipt-paper svg { width: 100%; max-width: 210px; height: 44px; display: block; margin: 6px auto 2px; }
 
       /* User Guide Book */
       .guide-card { border: 1.5px solid #e2e8f0; border-radius: 12px; margin-bottom: 9px; background: #fff; overflow: hidden; }
@@ -185,7 +185,7 @@
       .contact-row:last-child { border-bottom: none; }
       .contact-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
 
-      /* Print Support: Receipt / Repair Slip OR Barcode Hang-Tags */
+      /* Print Support: Receipt OR Barcode Stickers */
       @media print {
         body * { visibility: hidden !important; }
         body:not(.printing-labels) #printable-receipt,
