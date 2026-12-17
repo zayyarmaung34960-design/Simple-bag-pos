@@ -94,7 +94,7 @@ jobs:
           npm install --no-audit --no-fund --legacy-peer-deps
           npm run build
 
-      - name: Add Android, Scanner/Bluetooth Permissions & Bag Barcode App Icon
+      - name: Add Android, Scanner/Bluetooth Permissions & Bag Barcode Icon
         run: |
           if [ ! -d "android" ]; then
             npx cap add android
