@@ -27,39 +27,30 @@ import {
   onSnapshot
 } from 'firebase/firestore';
 
-// Fallback CSS injection to guarantee Card Grid & Tablet/Phone Mod never overflow
-if (!document.getElementById('bagpos-fallback-css')) {
-  const st = document.createElement('style');
-  st.id = 'bagpos-fallback-css';
-  st.textContent = `
-    html, body { max-width: 100vw !important; overflow-x: hidden !important; }
-    .container { width: 100% !important; max-width: 1360px !important; margin: 0 auto !important; padding: 8px 10px 45px !important; }
-    .grid-2 { display: grid !important; grid-template-columns: minmax(0, 1fr) !important; gap: 12px !important; width: 100% !important; max-width: 100% !important; }
-    .grid-2 > * { min-width: 0 !important; max-width: 100% !important; }
-    body.tablet-mode .grid-2 { grid-template-columns: minmax(0, 1.3fr) minmax(310px, 1fr) !important; align-items: start !important; }
-    body.tablet-mode #pos-cart-panel { position: sticky !important; top: 62px !important; min-width: 0 !important; max-width: 100% !important; }
-    body.tablet-mode #pos-cart-panel .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
-    .card { min-width: 0 !important; max-width: 100% !important; }
-    .field { min-width: 0 !important; }
-    .field input, .field select { width: 100% !important; min-width: 0 !important; }
-    .cat-bar { display: flex !important; gap: 6px !important; overflow-x: auto !important; padding-bottom: 8px !important; margin-bottom: 8px !important; max-width: 100% !important; }
-    .cat-chip { padding: 5px 11px !important; border-radius: 99px !important; border: 1px solid #cbd5e1 !important; background: #f8fafc !important; font-size: 11.5px !important; font-weight: 700 !important; color: #64748b !important; cursor: pointer !important; white-space: nowrap !important; flex-shrink: 0 !important; }
-    .cat-chip.active { background: #701a75 !important; color: #fff !important; border-color: #701a75 !important; }
-    .prod-grid { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)) !important; gap: 9px !important; width: 100% !important; }
-    body.phone-mode .prod-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
-    .prod-item { border: 1.5px solid #cbd5e1 !important; border-radius: 12px !important; padding: 10px !important; background: #ffffff !important; cursor: pointer !important; display: flex !important; flex-direction: column !important; justify-content: space-between !important; min-width: 0 !important; }
-    .prod-item.low-stock { border-color: #fca5a5 !important; background: #fef2f2 !important; }
-    .prod-brand { font-size: 10px !important; font-weight: 700 !important; color: #92400e !important; background: #fef3c7 !important; padding: 2px 6px !important; border-radius: 6px !important; display: inline-block !important; margin-bottom: 4px !important; width: fit-content !important; max-width: 100% !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; }
-    .prod-name { font-size: 12.5px !important; font-weight: 800 !important; color: #0f172a !important; line-height: 1.35 !important; word-break: break-word !important; }
-    .prod-variant { font-size: 10.5px !important; font-weight: 700 !important; color: #701a75 !important; margin-top: 2px !important; }
-    .prod-meta { font-size: 11px !important; color: #64748b !important; margin-top: 3px !important; }
-    .prod-price { font-size: 13.5px !important; font-weight: 800 !important; color: #701a75 !important; }
-    .qty-pill-num { min-width: 32px !important; text-align: center !important; padding: 3px 5px !important; border-radius: 7px !important; border: 1px solid #cbd5e1 !important; background: #fff !important; font-weight: 800 !important; font-size: 12.5px !important; cursor: pointer !important; }
-    .phone-float-bar { position: fixed !important; bottom: 12px !important; left: 12px !important; right: 12px !important; background: #4a044e !important; color: #fff !important; padding: 12px 16px !important; border-radius: 14px !important; display: flex !important; justify-content: space-between !important; align-items: center !important; z-index: 60 !important; box-shadow: 0 10px 25px rgba(0,0,0,0.3) !important; font-weight: 800 !important; font-size: 14px !important; cursor: pointer !important; }
-    body.tablet-mode .phone-float-bar { display: none !important; }
-  `;
-  document.head.appendChild(st);
-}
+import {
+  loadScanPrefs,
+  escapeHtml,
+  containsMyanmarDigits,
+  normalizeBarcode,
+  detectBarcodeFormat,
+  findItemByBarcode,
+  generateInternalBarcode,
+  unlockScanAudio,
+  playScanSound,
+  createHardwareScannerListener,
+  stopActiveCameraScanner,
+  openCameraScannerModal,
+  openScannerTestModal,
+  renderBarcodeSVG,
+  openLabelPrintModal
+} from './barcode.js';
+
+import {
+  renderContactCardHTML,
+  renderGuideBookHTML,
+  bindGuideEvents,
+  openQuickGuideModal
+} from './guide.js';
 
 const FOUNDER_EMAIL = 'zayyarmaung34960@gmail.com';
 
@@ -107,7 +98,7 @@ document.addEventListener('deviceready', initNativeGoogleAuth);
 initNativeGoogleAuth();
 
 // ============================================================================
-// Myanmar & International Bag Market Presets (46 Items + Small Accessories)
+// Myanmar & International Bag Market Presets (46 Items + GS1 201... EAN-13 Codes)
 // ============================================================================
 const DEFAULT_BRANCHES = [
   { id: 'shop_1', name: 'ဆိုင်(၁)', address: 'ပင်မအိတ်မျိုးစုံဆိုင် (၁)', phone: '09-000000001' },
@@ -132,14 +123,13 @@ const BAG_BRANDS = [
   'ပုသိမ်လက်မှု (Pathein Craft)', 'ရှမ်းရိုးရာလက်မှု (Shan Craft)', 'ပြည်တွင်းချုပ် (Local Brand)', 'ရိုးရိုးတံဆိပ်'
 ];
 
-// အကြီးဆုံး ၁ ဖာ / ၁ ဒါဇင် / ၁ အစုံ (Set) မှ အသေးဆုံး ၁ လုံး / ၁ ခု အထိ
-const BAG_UNITS = [
-  '၁ ဖာ / ၁ ပါကင်ကြီး (Carton / Bulk Pack)',
-  '၁ ဒါဇင် (၁၂ လုံး / ၁၂ ခု)',
-  '၁ အစုံ / ၁ ဆက် (Set of 3 / Combo Set)',
-  '၁ တွဲ / ၁ စည်း (၆ လုံး / ၆ ခု Pack)',
-  '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)'
-];
+const UNIT_CARTON = '၁ ဖာ / ၁ ပါကင်ကြီး (Carton / Bulk Pack)';
+const UNIT_DOZEN = '၁ ဒါဇင် (၁၂ လုံး / ၁၂ ခု)';
+const UNIT_SET = '၁ အစုံ / ၁ ဆက် (Set of 3 / Combo Set)';
+const UNIT_PACK = '၁ တွဲ / ၁ စည်း (၆ လုံး / ၆ ခု Pack)';
+const UNIT_RETAIL = '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)';
+
+const BAG_UNITS = [UNIT_CARTON, UNIT_DOZEN, UNIT_SET, UNIT_PACK, UNIT_RETAIL];
 
 const EXPENSE_CATEGORIES = [
   'ကုန်တင်ကားခ / နယ်စပ်သယ်ယူခ / လေယာဉ်ခ',
@@ -149,78 +139,101 @@ const EXPENSE_CATEGORIES = [
   'အထွေထွေအသုံးစရိတ်'
 ];
 
+// 201... prefix = valid GS1 in-store EAN-13 internal codes (separate from Grocery POS 200...)
 const FULL_BAG_PRESET = [
-  // ၁။ အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ် (Ladies Handbags)
-  { category: 'အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ်', itemName: 'Ladies Top-Handle Handbag (လက်ကိုင်အိတ်)', brandName: 'Charles & Keith', variant: 'Black / Medium', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 28000, sellPrice: 38000, qty: 20 },
-  { category: 'အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ်', itemName: 'Crossbody Sling Bag (စလင်းဘေးလွယ်အိတ်)', brandName: 'Coach', variant: 'Brown / Small', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 32000, sellPrice: 45000, qty: 18 },
-  { category: 'အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ်', itemName: 'Luxury Tote Bag (ရုံးသုံး/ရှော့ပင်း Tote)', brandName: 'Louis Vuitton (LV)', variant: 'Monogram / Large', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 35000, sellPrice: 48000, qty: 15 },
-  { category: 'အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ်', itemName: 'Quilted Chain Shoulder Bag (ပခုံးလွယ်အိတ်)', brandName: 'Chanel', variant: 'Beige / Medium', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 26000, sellPrice: 36000, qty: 20 },
-  { category: 'အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ်', itemName: 'Lady Dior Mini Bag (ပွဲတက်လက်ကိုင်အိတ်)', brandName: 'Dior', variant: 'White / Mini', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 30000, sellPrice: 42000, qty: 14 },
-  { category: 'အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ်', itemName: '3-in-1 Handbag Combo Set (အိတ်ကြီး+သေး+ပိုက်ဆံအိတ်)', brandName: 'Michael Kors', variant: 'Pink / Set of 3', unit: '၁ အစုံ / ၁ ဆက် (Set of 3 / Combo Set)', costPrice: 33000, sellPrice: 45000, qty: 12 },
-  { category: 'အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ်', itemName: 'Evening Clutch Bag (ညနေခင်းပွဲတက် Clutch)', brandName: 'Aldo', variant: 'Gold / Standard', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 18000, sellPrice: 25000, qty: 16 },
-  { category: 'အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ်', itemName: 'ပြည်တွင်းချုပ် ဖက်ရှင်ဘေးလွယ်အိတ်', brandName: 'ပြည်တွင်းချုပ် (Local Brand)', variant: 'Cream / Medium', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 8500, sellPrice: 13000, qty: 35 },
+  // ၁။ အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ် (1-8)
+  { barcode: '2010000000014', category: 'အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ်', itemName: 'Ladies Top-Handle Handbag (လက်ကိုင်အိတ်)', brandName: 'Charles & Keith', variant: 'Black / Medium', unit: UNIT_RETAIL, costPrice: 28000, sellPrice: 38000, qty: 20 },
+  { barcode: '2010000000021', category: 'အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ်', itemName: 'Crossbody Sling Bag (စလင်းဘေးလွယ်အိတ်)', brandName: 'Coach', variant: 'Brown / Small', unit: UNIT_RETAIL, costPrice: 32000, sellPrice: 45000, qty: 18 },
+  { barcode: '2010000000038', category: 'အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ်', itemName: 'Luxury Tote Bag (ရုံးသုံး/ရှော့ပင်း Tote)', brandName: 'Louis Vuitton (LV)', variant: 'Monogram / Large', unit: UNIT_RETAIL, costPrice: 35000, sellPrice: 48000, qty: 15 },
+  { barcode: '2010000000045', category: 'အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ်', itemName: 'Quilted Chain Shoulder Bag (ပခုံးလွယ်အိတ်)', brandName: 'Chanel', variant: 'Beige / Medium', unit: UNIT_RETAIL, costPrice: 26000, sellPrice: 36000, qty: 20 },
+  { barcode: '2010000000052', category: 'အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ်', itemName: 'Lady Dior Mini Bag (ပွဲတက်လက်ကိုင်အိတ်)', brandName: 'Dior', variant: 'White / Mini', unit: UNIT_RETAIL, costPrice: 30000, sellPrice: 42000, qty: 14 },
+  { barcode: '2010000000069', category: 'အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ်', itemName: '3-in-1 Handbag Combo Set (အိတ်ကြီး+သေး+ပိုက်ဆံအိတ်)', brandName: 'Michael Kors', variant: 'Pink / Set of 3', unit: UNIT_SET, costPrice: 33000, sellPrice: 45000, qty: 12 },
+  { barcode: '2010000000076', category: 'အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ်', itemName: 'Evening Clutch Bag (ညနေခင်းပွဲတက် Clutch)', brandName: 'Aldo', variant: 'Gold / Standard', unit: UNIT_RETAIL, costPrice: 18000, sellPrice: 25000, qty: 16 },
+  { barcode: '2010000000083', category: 'အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ်', itemName: 'ပြည်တွင်းချုပ် ဖက်ရှင်ဘေးလွယ်အိတ်', brandName: 'ပြည်တွင်းချုပ် (Local Brand)', variant: 'Cream / Medium', unit: UNIT_RETAIL, costPrice: 8500, sellPrice: 13000, qty: 35 },
 
-  // ၂။ ကျောပိုးအိတ်နှင့် ကျောင်း/ရုံးသုံးအိတ် (Backpacks & Laptop Bags)
-  { category: 'ကျောပိုးအိတ်နှင့် ကျောင်း/ရုံးသုံးအိတ်', itemName: 'Anello Classic Mouth Backpack (ကျောပိုးအိတ်)', brandName: 'Anello', variant: 'Navy / Large', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 22000, sellPrice: 30000, qty: 22 },
-  { category: 'ကျောပိုးအိတ်နှင့် ကျောင်း/ရုံးသုံးအိတ်', itemName: 'Jansport SuperBreak ကျောင်းသုံးကျောပိုးအိတ်', brandName: 'Jansport', variant: 'Black / Standard', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 16000, sellPrice: 23000, qty: 30 },
-  { category: 'ကျောပိုးအိတ်နှင့် ကျောင်း/ရုံးသုံးအိတ်', itemName: 'Laptop Backpack 15.6" (USB အားသွင်းပေါက်ပါ)', brandName: 'The North Face', variant: 'Grey / 15.6"', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 25000, sellPrice: 35000, qty: 18 },
-  { category: 'ကျောပိုးအိတ်နှင့် ကျောင်း/ရုံးသုံးအိတ်', itemName: 'Office Briefcase & Laptop Bag (ရုံးသုံးလက်ဆွဲအိတ်)', brandName: 'Polo', variant: 'Dark Brown / 15"', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 24000, sellPrice: 33000, qty: 15 },
-  { category: 'ကျောပိုးအိတ်နှင့် ကျောင်း/ရုံးသုံးအိတ်', itemName: 'Kids Cartoon School Bag (ကလေးကျောင်းလွယ်အိတ်)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Blue / Kids', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 9500, sellPrice: 14500, qty: 30 },
-  { category: 'ကျောပိုးအိတ်နှင့် ကျောင်း/ရုံးသုံးအိတ်', itemName: 'ပြည်တွင်းချုပ် ကျောင်းလွယ်အိတ် (၁ ဒါဇင်ပါကင်)', brandName: 'ပြည်တွင်းချုပ် (Local Brand)', variant: 'Assorted / Dozen', unit: '၁ ဒါဇင် (၁၂ လုံး / ၁၂ ခု)', costPrice: 84000, sellPrice: 108000, qty: 8 },
+  // ၂။ ကျောပိုးအိတ်နှင့် ကျောင်း/ရုံးသုံးအိတ် (9-14)
+  { barcode: '2010000000090', category: 'ကျောပိုးအိတ်နှင့် ကျောင်း/ရုံးသုံးအိတ်', itemName: 'Anello Classic Mouth Backpack (ကျောပိုးအိတ်)', brandName: 'Anello', variant: 'Navy / Large', unit: UNIT_RETAIL, costPrice: 22000, sellPrice: 30000, qty: 22 },
+  { barcode: '2010000000106', category: 'ကျောပိုးအိတ်နှင့် ကျောင်း/ရုံးသုံးအိတ်', itemName: 'Jansport SuperBreak ကျောင်းသုံးကျောပိုးအိတ်', brandName: 'Jansport', variant: 'Black / Standard', unit: UNIT_RETAIL, costPrice: 16000, sellPrice: 23000, qty: 30 },
+  { barcode: '2010000000113', category: 'ကျောပိုးအိတ်နှင့် ကျောင်း/ရုံးသုံးအိတ်', itemName: 'Laptop Backpack 15.6" (USB အားသွင်းပေါက်ပါ)', brandName: 'The North Face', variant: 'Grey / 15.6"', unit: UNIT_RETAIL, costPrice: 25000, sellPrice: 35000, qty: 18 },
+  { barcode: '2010000000120', category: 'ကျောပိုးအိတ်နှင့် ကျောင်း/ရုံးသုံးအိတ်', itemName: 'Office Briefcase & Laptop Bag (ရုံးသုံးလက်ဆွဲအိတ်)', brandName: 'Polo', variant: 'Dark Brown / 15"', unit: UNIT_RETAIL, costPrice: 24000, sellPrice: 33000, qty: 15 },
+  { barcode: '2010000000137', category: 'ကျောပိုးအိတ်နှင့် ကျောင်း/ရုံးသုံးအိတ်', itemName: 'Kids Cartoon School Bag (ကလေးကျောင်းလွယ်အိတ်)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Blue / Kids', unit: UNIT_RETAIL, costPrice: 9500, sellPrice: 14500, qty: 30 },
+  { barcode: '2010000000144', category: 'ကျောပိုးအိတ်နှင့် ကျောင်း/ရုံးသုံးအိတ်', itemName: 'ပြည်တွင်းချုပ် ကျောင်းလွယ်အိတ် (၁ ဒါဇင်ပါကင်)', brandName: 'ပြည်တွင်းချုပ် (Local Brand)', variant: 'Assorted / Dozen', unit: UNIT_DOZEN, costPrice: 84000, sellPrice: 108000, qty: 8 },
 
-  // ၃။ ခရီးဆောင်အိတ် (Luggage & Travel Bags)
-  { category: 'ခရီးဆောင်အိတ် (Luggage & Travel)', itemName: 'Trolley Suitcase 20" (လေယာဉ်ပေါ်တင် Cabin Size)', brandName: 'American Tourister', variant: 'Silver / 20"', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 48000, sellPrice: 65000, qty: 12 },
-  { category: 'ခရီးဆောင်အိတ် (Luggage & Travel)', itemName: 'Trolley Suitcase 24" (ခရီးဆောင်အလတ်)', brandName: 'President', variant: 'Navy / 24"', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 62000, sellPrice: 82000, qty: 10 },
-  { category: 'ခရီးဆောင်အိတ် (Luggage & Travel)', itemName: 'Trolley Suitcase 28" (ခရီးဆောင်အကြီး)', brandName: 'Samsonite', variant: 'Black / 28"', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 85000, sellPrice: 112000, qty: 8 },
-  { category: 'ခရီးဆောင်အိတ် (Luggage & Travel)', itemName: 'Luggage 3-Piece Set (20" + 24" + 28" အစုံ)', brandName: 'President', variant: 'Rose Gold / Set of 3', unit: '၁ အစုံ / ၁ ဆက် (Set of 3 / Combo Set)', costPrice: 165000, sellPrice: 215000, qty: 6 },
-  { category: 'ခရီးဆောင်အိတ် (Luggage & Travel)', itemName: 'Duffle Travel & Gym Bag (အားကစား/ခရီးဆောင်အိတ်)', brandName: 'Nike', variant: 'Black / Large', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 16000, sellPrice: 23000, qty: 20 },
-  { category: 'ခရီးဆောင်အိတ် (Luggage & Travel)', itemName: 'Travel Organizer 6-Piece Pouch Set (အဝတ်ထည့်အိတ်စုံ)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Grey / 6 pcs', unit: '၁ အစုံ / ၁ ဆက် (Set of 3 / Combo Set)', costPrice: 5500, sellPrice: 8500, qty: 25 },
+  // ၃။ ခရီးဆောင်အိတ် (Luggage & Travel) (15-20)
+  { barcode: '2010000000151', category: 'ခရီးဆောင်အိတ် (Luggage & Travel)', itemName: 'Trolley Suitcase 20" (လေယာဉ်ပေါ်တင် Cabin Size)', brandName: 'American Tourister', variant: 'Silver / 20"', unit: UNIT_RETAIL, costPrice: 48000, sellPrice: 65000, qty: 12 },
+  { barcode: '2010000000168', category: 'ခရီးဆောင်အိတ် (Luggage & Travel)', itemName: 'Trolley Suitcase 24" (ခရီးဆောင်အလတ်)', brandName: 'President', variant: 'Navy / 24"', unit: UNIT_RETAIL, costPrice: 62000, sellPrice: 82000, qty: 10 },
+  { barcode: '2010000000175', category: 'ခရီးဆောင်အိတ် (Luggage & Travel)', itemName: 'Trolley Suitcase 28" (ခရီးဆောင်အကြီး)', brandName: 'Samsonite', variant: 'Black / 28"', unit: UNIT_RETAIL, costPrice: 85000, sellPrice: 112000, qty: 8 },
+  { barcode: '2010000000182', category: 'ခရီးဆောင်အိတ် (Luggage & Travel)', itemName: 'Luggage 3-Piece Set (20" + 24" + 28" အစုံ)', brandName: 'President', variant: 'Rose Gold / Set of 3', unit: UNIT_SET, costPrice: 165000, sellPrice: 215000, qty: 6 },
+  { barcode: '2010000000199', category: 'ခရီးဆောင်အိတ် (Luggage & Travel)', itemName: 'Duffle Travel & Gym Bag (အားကစား/ခရီးဆောင်အိတ်)', brandName: 'Nike', variant: 'Black / Large', unit: UNIT_RETAIL, costPrice: 16000, sellPrice: 23000, qty: 20 },
+  { barcode: '2010000000205', category: 'ခရီးဆောင်အိတ် (Luggage & Travel)', itemName: 'Travel Organizer 6-Piece Pouch Set (အဝတ်ထည့်အိတ်စုံ)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Grey / 6 pcs', unit: UNIT_SET, costPrice: 5500, sellPrice: 8500, qty: 25 },
 
-  // ၄။ ပိုက်ဆံအိတ်၊ ခါးပတ်နှင့် အမျိုးသားအိတ် (Wallets, Belts & Men's Bags)
-  { category: 'ပိုက်ဆံအိတ်၊ ခါးပတ်နှင့် အမျိုးသားအိတ်', itemName: 'Men Genuine Leather Wallet (အမျိုးသားသားရေပိုက်ဆံအိတ်)', brandName: 'Bonia', variant: 'Dark Brown / Standard', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 14000, sellPrice: 20000, qty: 25 },
-  { category: 'ပိုက်ဆံအိတ်၊ ခါးပတ်နှင့် အမျိုးသားအိတ်', itemName: 'Ladies Long Zip Wallet (အမျိုးသမီးပိုက်ဆံအိတ်အရှည်)', brandName: 'Pedro', variant: 'Blush Pink / Long', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 15000, sellPrice: 22000, qty: 25 },
-  { category: 'ပိုက်ဆံအိတ်၊ ခါးပတ်နှင့် အမျိုးသားအိတ်', itemName: 'Men Chest / Crossbody Sling Bag (ရင်ဘတ်လွယ်အိတ်)', brandName: 'Adidas', variant: 'Black / Standard', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 13000, sellPrice: 19000, qty: 24 },
-  { category: 'ပိုက်ဆံအိတ်၊ ခါးပတ်နှင့် အမျိုးသားအိတ်', itemName: 'Waist Pouch / Fanny Pack (ခါးပတ်အိတ်)', brandName: 'Nike', variant: 'Black / Standard', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 10000, sellPrice: 15000, qty: 25 },
-  { category: 'ပိုက်ဆံအိတ်၊ ခါးပတ်နှင့် အမျိုးသားအိတ်', itemName: 'Auto-Lock Leather Belt (အမျိုးသားသားရေခါးပတ်)', brandName: 'Polo', variant: 'Black / 120cm', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 11000, sellPrice: 16500, qty: 20 },
-  { category: 'ပိုက်ဆံအိတ်၊ ခါးပတ်နှင့် အမျိုးသားအိတ်', itemName: 'ပိုက်ဆံအိတ် ၁ ဒါဇင်ပါကင် (၁၂ လုံး)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Mixed / Dozen', unit: '၁ ဒါဇင် (၁၂ လုံး / ၁၂ ခု)', costPrice: 48000, sellPrice: 66000, qty: 10 },
+  // ၄။ ပိုက်ဆံအိတ်၊ ခါးပတ်နှင့် အမျိုးသားအိတ် (21-26)
+  { barcode: '2010000000212', category: 'ပိုက်ဆံအိတ်၊ ခါးပတ်နှင့် အမျိုးသားအိတ်', itemName: 'Men Genuine Leather Wallet (အမျိုးသားသားရေပိုက်ဆံအိတ်)', brandName: 'Bonia', variant: 'Dark Brown / Standard', unit: UNIT_RETAIL, costPrice: 14000, sellPrice: 20000, qty: 25 },
+  { barcode: '2010000000229', category: 'ပိုက်ဆံအိတ်၊ ခါးပတ်နှင့် အမျိုးသားအိတ်', itemName: 'Ladies Long Zip Wallet (အမျိုးသမီးပိုက်ဆံအိတ်အရှည်)', brandName: 'Pedro', variant: 'Blush Pink / Long', unit: UNIT_RETAIL, costPrice: 15000, sellPrice: 22000, qty: 25 },
+  { barcode: '2010000000236', category: 'ပိုက်ဆံအိတ်၊ ခါးပတ်နှင့် အမျိုးသားအိတ်', itemName: 'Men Chest / Crossbody Sling Bag (ရင်ဘတ်လွယ်အိတ်)', brandName: 'Adidas', variant: 'Black / Standard', unit: UNIT_RETAIL, costPrice: 13000, sellPrice: 19000, qty: 24 },
+  { barcode: '2010000000243', category: 'ပိုက်ဆံအိတ်၊ ခါးပတ်နှင့် အမျိုးသားအိတ်', itemName: 'Waist Pouch / Fanny Pack (ခါးပတ်အိတ်)', brandName: 'Nike', variant: 'Black / Standard', unit: UNIT_RETAIL, costPrice: 10000, sellPrice: 15000, qty: 25 },
+  { barcode: '2010000000250', category: 'ပိုက်ဆံအိတ်၊ ခါးပတ်နှင့် အမျိုးသားအိတ်', itemName: 'Auto-Lock Leather Belt (အမျိုးသားသားရေခါးပတ်)', brandName: 'Polo', variant: 'Black / 120cm', unit: UNIT_RETAIL, costPrice: 11000, sellPrice: 16500, qty: 20 },
+  { barcode: '2010000000267', category: 'ပိုက်ဆံအိတ်၊ ခါးပတ်နှင့် အမျိုးသားအိတ်', itemName: 'ပိုက်ဆံအိတ် ၁ ဒါဇင်ပါကင် (၁၂ လုံး)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Mixed / Dozen', unit: UNIT_DOZEN, costPrice: 48000, sellPrice: 66000, qty: 10 },
 
-  // ၅။ ပြည်တွင်းဖြစ် ရိုးရာအိတ်နှင့် စျေးဝယ်အိတ် (Myanmar Traditional & Eco Bags)
-  { category: 'ပြည်တွင်းဖြစ် ရိုးရာအိတ်နှင့် စျေးဝယ်အိတ်', itemName: 'ရှမ်းရိုးရာ ချည်ထည်လွယ်အိတ် (စလင်းဘက်)', brandName: 'ရှမ်းရိုးရာလက်မှု (Shan Craft)', variant: 'Red-Black / Medium', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 6500, sellPrice: 10000, qty: 30 },
-  { category: 'ပြည်တွင်းဖြစ် ရိုးရာအိတ်နှင့် စျေးဝယ်အိတ်', itemName: 'ချင်းရိုးရာ ဂျပ်ခုတ်လွယ်အိတ် (အထူးချုပ်)', brandName: 'ပြည်တွင်းချုပ် (Local Brand)', variant: 'Traditional Pattern', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 14000, sellPrice: 20000, qty: 15 },
-  { category: 'ပြည်တွင်းဖြစ် ရိုးရာအိတ်နှင့် စျေးဝယ်အိတ်', itemName: 'ပုသိမ်လက်မှု ဗေဒါ/ကြိမ် လက်ဆွဲအိတ်', brandName: 'ပုသိမ်လက်မှု (Pathein Craft)', variant: 'Natural Beige', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 12000, sellPrice: 18000, qty: 18 },
-  { category: 'ပြည်တွင်းဖြစ် ရိုးရာအိတ်နှင့် စျေးဝယ်အိတ်', itemName: 'Canvas Eco Shopping Bag (ပိတ်သားစျေးဝယ်အိတ်)', brandName: 'ပြည်တွင်းချုပ် (Local Brand)', variant: 'White-Cream / Large', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 2500, sellPrice: 4000, qty: 50 },
-  { category: 'ပြည်တွင်းဖြစ် ရိုးရာအိတ်နှင့် စျေးဝယ်အိတ်', itemName: 'ခေါက်သိမ်းနိုင် ရေစိုခံ စျေးဝယ်အိတ် (Foldable Bag)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Assorted Colors', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 1200, sellPrice: 2000, qty: 60 },
+  // ၅။ ပြည်တွင်းဖြစ် ရိုးရာအိတ်နှင့် စျေးဝယ်အိတ် (27-31)
+  { barcode: '2010000000274', category: 'ပြည်တွင်းဖြစ် ရိုးရာအိတ်နှင့် စျေးဝယ်အိတ်', itemName: 'ရှမ်းရိုးရာ ချည်ထည်လွယ်အိတ် (စလင်းဘက်)', brandName: 'ရှမ်းရိုးရာလက်မှု (Shan Craft)', variant: 'Red-Black / Medium', unit: UNIT_RETAIL, costPrice: 6500, sellPrice: 10000, qty: 30 },
+  { barcode: '2010000000281', category: 'ပြည်တွင်းဖြစ် ရိုးရာအိတ်နှင့် စျေးဝယ်အိတ်', itemName: 'ချင်းရိုးရာ ဂျပ်ခုတ်လွယ်အိတ် (အထူးချုပ်)', brandName: 'ပြည်တွင်းချုပ် (Local Brand)', variant: 'Traditional Pattern', unit: UNIT_RETAIL, costPrice: 14000, sellPrice: 20000, qty: 15 },
+  { barcode: '2010000000298', category: 'ပြည်တွင်းဖြစ် ရိုးရာအိတ်နှင့် စျေးဝယ်အိတ်', itemName: 'ပုသိမ်လက်မှု ဗေဒါ/ကြိမ် လက်ဆွဲအိတ်', brandName: 'ပုသိမ်လက်မှု (Pathein Craft)', variant: 'Natural Beige', unit: UNIT_RETAIL, costPrice: 12000, sellPrice: 18000, qty: 18 },
+  { barcode: '2010000000304', category: 'ပြည်တွင်းဖြစ် ရိုးရာအိတ်နှင့် စျေးဝယ်အိတ်', itemName: 'Canvas Eco Shopping Bag (ပိတ်သားစျေးဝယ်အိတ်)', brandName: 'ပြည်တွင်းချုပ် (Local Brand)', variant: 'White-Cream / Large', unit: UNIT_RETAIL, costPrice: 2500, sellPrice: 4000, qty: 50 },
+  { barcode: '2010000000311', category: 'ပြည်တွင်းဖြစ် ရိုးရာအိတ်နှင့် စျေးဝယ်အိတ်', itemName: 'ခေါက်သိမ်းနိုင် ရေစိုခံ စျေးဝယ်အိတ် (Foldable Bag)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Assorted Colors', unit: UNIT_RETAIL, costPrice: 1200, sellPrice: 2000, qty: 60 },
 
-  // ၆။ အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်းများ (Small Bag Accessories & Parts)
-  { category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'အိတ်ကြိုးအပို (Adjustable Crossbody Strap)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Black-Gold / Wide', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 2500, sellPrice: 4000, qty: 40 },
-  { category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'အိတ်ချိတ် သံကြိုးအပို (Metal Chain Strap)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Gold / 120cm', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 3000, sellPrice: 5000, qty: 30 },
-  { category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'ဇစ်ခေါင်းအပို (Metal Zipper Puller ၁ ခု)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Silver / Gold', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 400, sellPrice: 800, qty: 100 },
-  { category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'ခရီးဆောင်အိတ် သော့ခလောက် (TSA Number Lock)', brandName: 'Samsonite', variant: 'Black / 3-Digit', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 3500, sellPrice: 5500, qty: 35 },
-  { category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'Luggage Name Tag (ခရီးဆောင်အိတ် အမည်ကတ်ပြား)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Assorted', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 800, sellPrice: 1500, qty: 60 },
-  { category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'ဖုန်ကာအိတ်စွပ် (Non-Woven Dust Bag)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'White / Large', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 700, sellPrice: 1200, qty: 80 },
-  { category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'ကျောပိုးအိတ် မိုးကာစွပ် (Waterproof Rain Cover)', brandName: 'The North Face', variant: 'Black / 35L', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 2200, sellPrice: 3500, qty: 30 },
-  { category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'Card Holder (ဘဏ်ကတ်/မှတ်ပုံတင်ထည့်အိတ်သေး)', brandName: 'Charles & Keith', variant: 'Black / Slim', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 4500, sellPrice: 7000, qty: 40 },
-  { category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'အိတ်အလှဆင် Keychain / Bag Charm (အရုပ်ကလေး)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Cute Bear / Gold', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 1500, sellPrice: 2800, qty: 50 },
-  { category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'စားပွဲတင် အိတ်ချိတ်ကွင်း (Foldable Bag Hanger)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Silver', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 1200, sellPrice: 2200, qty: 30 },
-  { category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'သားရေအိတ် သန့်ရှင်းရေးခရင်မ် (Leather Cleaner)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Neutral / 100ml', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 2800, sellPrice: 4500, qty: 20 },
-  { category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'အိတ်အတွင်းထည့် ပုံစံထိန်းအိတ် (Bag Shaper Insert)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Beige / Medium', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 3200, sellPrice: 5000, qty: 25 },
-  { category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'ခရီးဆောင်အိတ် ပတ်ကြိုး (Luggage Buckle Strap)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Rainbow / Red', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 1800, sellPrice: 3000, qty: 35 },
-  { category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'အကြွေစေ့နှင့် နားကြပ်ထည့် Mini Pouch', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Pastel Colors', unit: '၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)', costPrice: 1000, sellPrice: 1800, qty: 50 },
-  { category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'Keychain / Mini Pouch ၁ ဒါဇင်ပါကင် (၁၂ ခု)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Mixed / Dozen', unit: '၁ ဒါဇင် (၁၂ လုံး / ၁၂ ခု)', costPrice: 10800, sellPrice: 16000, qty: 12 }
+  // ၆။ အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်းများ (32-46)
+  { barcode: '2010000000328', category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'အိတ်ကြိုးအပို (Adjustable Crossbody Strap)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Black-Gold / Wide', unit: UNIT_RETAIL, costPrice: 2500, sellPrice: 4000, qty: 40 },
+  { barcode: '2010000000335', category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'အိတ်ချိတ် သံကြိုးအပို (Metal Chain Strap)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Gold / 120cm', unit: UNIT_RETAIL, costPrice: 3000, sellPrice: 5000, qty: 30 },
+  { barcode: '2010000000342', category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'ဇစ်ခေါင်းအပို (Metal Zipper Puller ၁ ခု)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Silver / Gold', unit: UNIT_RETAIL, costPrice: 400, sellPrice: 800, qty: 100 },
+  { barcode: '2010000000359', category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'ခရီးဆောင်အိတ် သော့ခလောက် (TSA Number Lock)', brandName: 'Samsonite', variant: 'Black / 3-Digit', unit: UNIT_RETAIL, costPrice: 3500, sellPrice: 5500, qty: 35 },
+  { barcode: '2010000000366', category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'Luggage Name Tag (ခရီးဆောင်အိတ် အမည်ကတ်ပြား)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Assorted', unit: UNIT_RETAIL, costPrice: 800, sellPrice: 1500, qty: 60 },
+  { barcode: '2010000000373', category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'ဖုန်ကာအိတ်စွပ် (Non-Woven Dust Bag)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'White / Large', unit: UNIT_RETAIL, costPrice: 700, sellPrice: 1200, qty: 80 },
+  { barcode: '2010000000380', category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'ကျောပိုးအိတ် မိုးကာစွပ် (Waterproof Rain Cover)', brandName: 'The North Face', variant: 'Black / 35L', unit: UNIT_RETAIL, costPrice: 2200, sellPrice: 3500, qty: 30 },
+  { barcode: '2010000000397', category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'Card Holder (ဘဏ်ကတ်/မှတ်ပုံတင်ထည့်အိတ်သေး)', brandName: 'Charles & Keith', variant: 'Black / Slim', unit: UNIT_RETAIL, costPrice: 4500, sellPrice: 7000, qty: 40 },
+  { barcode: '2010000000403', category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'အိတ်အလှဆင် Keychain / Bag Charm (အရုပ်ကလေး)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Cute Bear / Gold', unit: UNIT_RETAIL, costPrice: 1500, sellPrice: 2800, qty: 50 },
+  { barcode: '2010000000410', category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'စားပွဲတင် အိတ်ချိတ်ကွင်း (Foldable Bag Hanger)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Silver', unit: UNIT_RETAIL, costPrice: 1200, sellPrice: 2200, qty: 30 },
+  { barcode: '2010000000427', category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'သားရေအိတ် သန့်ရှင်းရေးခရင်မ် (Leather Cleaner)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Neutral / 100ml', unit: UNIT_RETAIL, costPrice: 2800, sellPrice: 4500, qty: 20 },
+  { barcode: '2010000000434', category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'အိတ်အတွင်းထည့် ပုံစံထိန်းအိတ် (Bag Shaper Insert)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Beige / Medium', unit: UNIT_RETAIL, costPrice: 3200, sellPrice: 5000, qty: 25 },
+  { barcode: '2010000000441', category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'ခရီးဆောင်အိတ် ပတ်ကြိုး (Luggage Buckle Strap)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Rainbow / Red', unit: UNIT_RETAIL, costPrice: 1800, sellPrice: 3000, qty: 35 },
+  { barcode: '2010000000458', category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'အကြွေစေ့နှင့် နားကြပ်ထည့် Mini Pouch', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Pastel Colors', unit: UNIT_RETAIL, costPrice: 1000, sellPrice: 1800, qty: 50 },
+  { barcode: '2010000000465', category: 'အိတ်ဆိုင်သုံး အထွေထွေနှင့် အသေးစားပစ္စည်း', itemName: 'Keychain / Mini Pouch ၁ ဒါဇင်ပါကင် (၁၂ ခု)', brandName: 'ရိုးရိုးတံဆိပ်', variant: 'Mixed / Dozen', unit: UNIT_DOZEN, costPrice: 10800, sellPrice: 16000, qty: 12 }
 ];
 
 const formatKs = (n) => Number(n || 0).toLocaleString('en-US') + ' Ks';
-const todayISO = () => new Date().toISOString().slice(0, 10);
+const todayISO = () => {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
 const monthStartISO = () => todayISO().slice(0, 8) + '01';
 const uid = (p = 'id') => `${p}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 const voucherNoFor = (bIdx) => `INV-BG${bIdx}-${Date.now().toString().slice(-6)}`;
 
+function makeRepairTicketCode(existingRepairs = []) {
+  const used = new Set(
+    (Array.isArray(existingRepairs) ? existingRepairs : [])
+      .map((r) => String(r.ticketCode || '').trim().toUpperCase())
+      .filter(Boolean)
+  );
+  for (let i = 0; i < 200; i++) {
+    const num = String(Math.floor(100000 + Math.random() * 900000));
+    const code = `REP-${num}`;
+    if (!used.has(code)) return code;
+  }
+  return `REP-${String(Date.now()).slice(-6)}`;
+}
+
+// ============================================================================
 // Bluetooth ESC/POS & Universal Receipt Printer Engine
+// ============================================================================
 let btCharacteristic = null;
 
 async function connectBluetoothPrinter() {
   if (!navigator.bluetooth) {
-    throw new Error('Web Bluetooth မရပါ — System Print ခလုတ်ကို အသုံးပြုပါ');
+    throw new Error('Bluetooth Direct မရပါ — "Wi-Fi / USB / Android Printer" ခလုတ်ကို သုံးပါ');
   }
   const device = await navigator.bluetooth.requestDevice({
     acceptAllDevices: true,
@@ -241,7 +254,7 @@ async function connectBluetoothPrinter() {
       }
     }
   }
-  throw new Error('Printer မတွေ့ပါ — System Print ကို အသုံးပြုပါ');
+  throw new Error('BLE Printer Characteristic မတွေ့ပါ — System Print ကို အသုံးပြုပါ');
 }
 
 async function printEscPosBluetooth(receiptText) {
@@ -282,6 +295,7 @@ function buildReceiptPlainText(bizName, branchName, branchPhone, v) {
 
   (v.items || []).forEach((it) => {
     lines.push(`${it.itemName} (${it.brandName}${it.variant ? ' - ' + it.variant : ''})`);
+    if (it.barcode) lines.push(`  [${it.barcode}]`);
     lines.push(`  ${it.qty} x ${Number(it.sellPrice).toLocaleString()} = ${(it.qty * it.sellPrice).toLocaleString()} Ks`);
   });
 
@@ -381,7 +395,7 @@ async function fetchTenants() {
 }
 
 // ============================================================================
-// Multi-Branch Bag Store with Non-Blocking 100% Offline Write & Sync Queue
+// Multi-Branch Bag Store (0ms Non-Blocking Offline Writes + Sync Queue)
 // ============================================================================
 class BagStore {
   constructor(profile, onUpdate) {
@@ -408,24 +422,35 @@ class BagStore {
 
     const saved = localStorage.getItem(`bag_data_${this.tenantId}`);
     if (saved) {
-      const parsed = JSON.parse(saved);
-      this.state = {
-        ...this.state,
-        ...parsed,
-        customBrands: parsed.customBrands?.length ? parsed.customBrands : [...BAG_BRANDS],
-        ownerPin: parsed.ownerPin || profile.tenant?.ownerPin || '1234',
-        cart: []
-      };
+      try {
+        const parsed = JSON.parse(saved);
+        this.state = {
+          ...this.state,
+          ...parsed,
+          damages: Array.isArray(parsed.damages) ? parsed.damages : [],
+          repairs: Array.isArray(parsed.repairs) ? parsed.repairs : [],
+          heldOrders: Array.isArray(parsed.heldOrders) ? parsed.heldOrders : [],
+          customBrands: parsed.customBrands?.length ? parsed.customBrands : [...BAG_BRANDS],
+          ownerPin: parsed.ownerPin || profile.tenant?.ownerPin || '1234',
+          cart: []
+        };
+      } catch (e) {
+        console.warn('localStorage parse fallback:', e);
+      }
     }
     this.seedDefaults();
     this.bindCloud();
     if (navigator.onLine) this.flushOfflineQueue();
   }
 
-  save() {
+  save(skipRender = false) {
     const { cart, ...rest } = this.state;
-    localStorage.setItem(`bag_data_${this.tenantId}`, JSON.stringify(rest));
-    this.onUpdate();
+    try {
+      localStorage.setItem(`bag_data_${this.tenantId}`, JSON.stringify(rest));
+    } catch (e) {
+      console.warn('localStorage quota:', e);
+    }
+    if (!skipRender && typeof this.onUpdate === 'function') this.onUpdate(false);
   }
 
   enqueueSync(op) {
@@ -464,7 +489,7 @@ class BagStore {
         console.warn('Sync pending retry:', op.col, op.id);
       }
     }
-    this.onUpdate();
+    if (typeof this.onUpdate === 'function') this.onUpdate(true);
   }
 
   updateOwnerPassword(newPass) {
@@ -481,7 +506,6 @@ class BagStore {
     }
   }
 
-  // Non-blocking put(): updates local state & localStorage immediately in 0ms
   put(col, id, data) {
     const payload = { ...data, id, tenantId: this.tenantId };
     const list = this.state[col] || [];
@@ -500,7 +524,6 @@ class BagStore {
     }
   }
 
-  // Non-blocking remove(): deletes locally immediately in 0ms
   remove(col, id) {
     this.state[col] = (this.state[col] || []).filter((x) => x.id !== id);
     this.save();
@@ -543,7 +566,8 @@ class BagStore {
       this.unsubs.push(onSnapshot(doc(db, 'tenants', this.tenantId), (snap) => {
         if (snap.exists() && snap.data().ownerPin && !this.getPendingQueue().some((p) => p.col === 'tenants')) {
           this.state.ownerPin = snap.data().ownerPin;
-          this.save();
+          this.save(true);
+          if (typeof this.onUpdate === 'function') this.onUpdate(true);
         }
       }, (err) => console.warn(err)));
     }
@@ -555,7 +579,8 @@ class BagStore {
           const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
           if (col === 'branches') docs.sort((a, b) => (a.order || 99) - (b.order || 99));
           this.state[col] = docs;
-          this.save();
+          this.save(true);
+          if (typeof this.onUpdate === 'function') this.onUpdate(true);
         }
       }, (err) => console.warn(err)));
     });
@@ -574,12 +599,16 @@ class BagStore {
     return found ? found.name : bId;
   }
 
+  getPendingRepairCount(bId) {
+    return (this.state.repairs || []).filter((r) => (bId === 'all_shops' ? true : r.branchId === bId) && r.status !== 'done').length;
+  }
+
   getSummary(start, end) {
     const inRange = (d) => (!start || d >= start) && (!end || d <= end);
     const calc = (bId) => {
       const sList = this.state.sales.filter((s) => s.branchId === bId && inRange(s.date));
       const eList = this.state.expenses.filter((e) => e.branchId === bId && inRange(e.date));
-      const dList = this.state.damages.filter((dm) => dm.branchId === bId && inRange(dm.date));
+      const dList = (this.state.damages || []).filter((dm) => dm.branchId === bId && inRange(dm.date));
       const rList = this.state.receivables.filter((r) => r.branchId === bId && Number(r.balance || 0) > 0);
       const iList = this.state.inventory.filter((i) => i.branchId === bId);
       const sales = sList.reduce((a, s) => a + Number(s.totalAmount || 0), 0);
@@ -606,7 +635,7 @@ class BagStore {
 }
 
 // ============================================================================
-// Multi-Sheet Excel Export (.xlsx)
+// Multi-Sheet Excel Export (.xlsx) — includes Barcode, Variant, Damages & Repairs
 // ============================================================================
 async function exportExcel(store, start, end) {
   const wb = XLSX.utils.book_new();
@@ -630,12 +659,27 @@ async function exportExcel(store, start, end) {
   const inRange = (d) => (!start || d >= start) && (!end || d <= end);
   branches.forEach((b, idx) => {
     const sheetTitle = `${b.name} (${idx + 1})`.slice(0, 30);
-    const rows = [[`${b.name} (${start} ~ ${end})`], [], ['အမျိုးအစား', 'အိတ်/ပစ္စည်းအမည်', 'တံဆိပ်', 'အရောင်/ဆိုဒ်', 'ယူနစ်', 'အရင်းဈေး', 'ရောင်းဈေး', 'လက်ကျန်']];
-    store.state.inventory.filter((i) => i.branchId === b.branchId).forEach((i) => rows.push([i.category || '', i.itemName, i.brandName, i.variant || '', i.unit, i.costPrice, i.sellPrice, i.qty]));
-    rows.push([], ['ရက်စွဲ', 'ဘောင်ချာ', 'ဝယ်သူ', 'ပေးချေမှု', 'ရောင်းရငွေ', 'အမြတ်']);
-    store.state.sales.filter((s) => s.branchId === b.branchId && inRange(s.date)).forEach((s) => rows.push([s.date, s.voucherNo, s.customerName, s.paymentMethod, s.totalAmount, s.profit]));
-    rows.push([], ['ရက်စွဲ', 'အဝင်အိတ်အမည်', 'တံဆိပ်', 'ယူနစ်', 'အရေအတွက်', 'စုစုပေါင်းအရင်း']);
-    store.state.purchases.filter((p) => p.branchId === b.branchId && inRange(p.date)).forEach((p) => rows.push([p.date, p.itemName, p.brandName, p.unit, p.qty, p.totalCost]));
+    const rows = [[`${b.name} (${start} ~ ${end})`], [], ['Barcode', 'အုပ်စု', 'အိတ်/ပစ္စည်းအမည်', 'တံဆိပ်', 'အရောင်/ဆိုဒ်', 'ယူနစ်', 'အရင်းဈေး', 'ရောင်းဈေး', 'လက်ကျန်']];
+    store.state.inventory.filter((i) => i.branchId === b.branchId).forEach((i) => {
+      rows.push([i.barcode || '', i.category || '', i.itemName, i.brandName, i.variant || '', i.unit, i.costPrice, i.sellPrice, i.qty]);
+    });
+    rows.push([], ['ရက်စွဲ', 'ဘောင်ချာ', 'ဝယ်သူ', 'ပေးချေမှု', 'ရောင်းရငွေ', 'အမြတ်', 'ပစ္စည်းများ', 'မှတ်ချက်']);
+    store.state.sales.filter((s) => s.branchId === b.branchId && inRange(s.date)).forEach((s) => {
+      const itemDesc = (s.items || []).map((it) => `${it.itemName}x${it.qty}`).join(', ');
+      rows.push([s.date, s.voucherNo, s.customerName, s.paymentMethod, s.totalAmount, s.profit, itemDesc, s.note || '']);
+    });
+    rows.push([], ['ရက်စွဲ', 'Barcode', 'အဝင်အိတ်အမည်', 'တံဆိပ်', 'ယူနစ်', 'အရေအတွက်', 'စုစုပေါင်းအရင်း']);
+    store.state.purchases.filter((p) => p.branchId === b.branchId && inRange(p.date)).forEach((p) => {
+      rows.push([p.date, p.barcode || '', p.itemName, p.brandName, p.unit, p.qty, p.totalCost]);
+    });
+    rows.push([], ['ရက်စွဲ', 'လက်မှတ်ကုဒ်', 'ဖောက်သည်', 'ပြင်ဆင်/အော်ဒါ', 'ကျသင့်ငွေ', 'စရန်', 'အခြေအနေ']);
+    (store.state.repairs || []).filter((r) => r.branchId === b.branchId && inRange(r.date)).forEach((r) => {
+      rows.push([r.date, r.ticketCode || '', r.customerName, r.description, r.totalFee, r.deposit, r.status === 'done' ? 'ပြီးစီး' : 'ကျန်ရှိ']);
+    });
+    rows.push([], ['ရက်စွဲ', 'ပျက်စီး/ဇစ်ပျက် အိတ်', 'အကြောင်းအရင်း', 'အရေအတွက်', 'ဆုံးရှုံးတန်ဖိုး']);
+    (store.state.damages || []).filter((dm) => dm.branchId === b.branchId && inRange(dm.date)).forEach((dm) => {
+      rows.push([dm.date, dm.itemName, dm.reason, dm.qty, dm.totalLoss]);
+    });
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), sheetTitle);
   });
 
@@ -650,10 +694,26 @@ async function exportExcel(store, start, end) {
 }
 
 // ============================================================================
-// UI Controller & Modals
+// UI Controller, Global Hardware Scanner & Keyboard-Safe Rendering
 // ============================================================================
 const root = document.getElementById('app');
-let profile = null, store = null, tab = 'pos', previewPOS = false, tenants = [], qProd = '', selectedCat = 'ALL', rStart = monthStartISO(), rEnd = todayISO(), loginErrMsg = '', uiRoleMode = 'owner';
+let profile = null;
+let store = null;
+let tab = 'pos';
+let previewPOS = false;
+let tenants = [];
+let qProd = '';
+let qInv = '';
+let qRep = '';
+let selectedCat = 'ALL';
+let invFilterMode = 'ALL'; // 'ALL' | 'LOW' | 'NOBC'
+let rStart = monthStartISO();
+let rEnd = todayISO();
+let loginErrMsg = '';
+let uiRoleMode = 'owner';
+let priceCheckMode = false;
+let renderDeferred = false;
+let hwScanner = null;
 let deviceLayoutMode = window.innerWidth >= 820 ? 'tablet' : 'phone';
 
 function applyDeviceLayoutMode() {
@@ -662,17 +722,42 @@ function applyDeviceLayoutMode() {
 }
 applyDeviceLayoutMode();
 
+function isTypingInField() {
+  const el = document.activeElement;
+  if (!el || !root.contains(el)) return false;
+  const tag = el.tagName.toLowerCase();
+  return tag === 'input' || tag === 'textarea' || tag === 'select';
+}
+
+// Cloud snapshots defer full DOM rebuild while user is typing or a modal is open
+function handleStoreUpdate(isFromCloud = false) {
+  if (isFromCloud && (isTypingInField() || document.querySelector('.modal-backdrop'))) {
+    renderDeferred = true;
+    return;
+  }
+  render();
+}
+
+document.addEventListener('focusout', () => {
+  setTimeout(() => {
+    if (renderDeferred && !isTypingInField() && !document.querySelector('.modal-backdrop')) {
+      renderDeferred = false;
+      render();
+    }
+  }, 150);
+});
+
 window.addEventListener('online', () => {
   if (store) {
     store.flushOfflineQueue();
     toast('🟢 Internet ပြန်ချိတ်ဆက်ပြီး စာရင်းများ Sync ဝင်နေပါသည်');
   }
-  render();
+  if (!isTypingInField()) render();
 });
 
 window.addEventListener('offline', () => {
-  toast('🟡 Offline Mode — Internet မရှိဘဲ ဆက်လက်ရောင်းချနိုင်ပါသည်');
-  render();
+  toast('🟡 Offline Mode — Barcode Scan နှင့် အရောင်းကို ဆက်လက်သုံးနိုင်ပါသည်');
+  if (!isTypingInField()) render();
 });
 
 function toast(msg) {
@@ -683,6 +768,372 @@ function toast(msg) {
   el.textContent = msg;
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 3000);
+}
+
+// Unlock Web Audio on first user interaction
+document.addEventListener('pointerdown', unlockScanAudio, { once: true });
+
+// Global External Hardware Scanner (USB / 2.4GHz / Bluetooth HID)
+function initHardwareScanner() {
+  if (hwScanner) hwScanner.destroy();
+  hwScanner = createHardwareScannerListener({
+    getPrefs: loadScanPrefs,
+    onScan: (code, meta) => {
+      if (!profile || !store) return;
+      if (profile.role === 'founder' && !previewPOS) return;
+      if (profile.tenant?.planStatus === 'expired') return;
+      if (document.querySelector('.modal-backdrop')) return;
+      handleGlobalBarcodeScan(code, { source: 'hardware', ...meta });
+    }
+  });
+}
+initHardwareScanner();
+
+async function handleGlobalBarcodeScan(rawCode, meta = {}) {
+  const code = normalizeBarcode(rawCode);
+  if (!code) return;
+  if (meta.hadMyanmar || containsMyanmarDigits(rawCode)) {
+    toast('ℹ️ မြန်မာဂဏန်းကို English 0-9 အဖြစ် အလိုအလျောက် ပြောင်းဖတ်ပြီးပါပြီ');
+  }
+
+  // Handle Bag Repair / Custom Order Ticket Barcode (REP-XXXXXX) first
+  if (/^REP-[A-Z0-9]+$/i.test(code)) {
+    const upper = code.toUpperCase();
+    const matchRepair = (store.state.repairs || []).find(
+      (r) => String(r.ticketCode || '').trim().toUpperCase() === upper
+    );
+    if (!matchRepair) {
+      playScanSound('warn');
+      toast(`⚠️ ပြင်ဆင်/အော်ဒါ လက်မှတ် (${upper}) မတွေ့ပါ`);
+      return;
+    }
+    if (meta.source === 'camera') await stopActiveCameraScanner();
+    if (matchRepair.status === 'done') {
+      playScanSound('warn');
+      toast(`ℹ️ လက်မှတ် (${upper}) ငွေရှင်းပြီးဖြစ်ပါသည်`);
+      return;
+    }
+    playScanSound('ok');
+    openRepairSettleModal(matchRepair);
+    return;
+  }
+
+  if (store.activeBranch === 'all_shops') {
+    playScanSound('warn');
+    toast('Barcode ဖတ်ရန် အပေါ်ဘားမှ ဆိုင်ခွဲတစ်ခုခုကို ရွေးပါ');
+    return;
+  }
+  if (tab === 'inv') {
+    handleInventoryBarcodeScan(code);
+  } else {
+    handlePosBarcodeScan(code, meta);
+  }
+}
+
+function addItemToCart(it) {
+  if (!it) return;
+  const ex = store.state.cart.find((x) => x.invId === it.id);
+  if (ex) ex.qty += 1;
+  else {
+    store.state.cart.push({
+      invId: it.id,
+      barcode: it.barcode || '',
+      itemName: it.itemName,
+      brandName: it.brandName,
+      variant: it.variant || '',
+      unit: it.unit,
+      costPrice: Number(it.costPrice || 0),
+      sellPrice: Number(it.sellPrice || 0),
+      qty: 1
+    });
+  }
+  if (tab === 'pos' && typeof window.__updateBagCart === 'function') {
+    window.__updateBagCart();
+  }
+}
+
+function handlePosBarcodeScan(code, meta = {}) {
+  const found = findItemByBarcode(store.state.inventory, store.activeBranch, code);
+  if (found) {
+    if (priceCheckMode) {
+      playScanSound('ok');
+      openPriceCheckModal(found);
+      return;
+    }
+    addItemToCart(found);
+    playScanSound('add');
+    if (Number(found.qty) <= 0) {
+      toast(`⚠️ လက်ကျန် 0: ${found.itemName} (+1 ထည့်ပြီး)`);
+    } else {
+      toast(`✅ ထည့်ပြီး: ${found.itemName}${found.variant ? ` [${found.variant}]` : ''} (${formatKs(found.sellPrice)})`);
+    }
+  } else {
+    playScanSound('warn');
+    const isOwnerMode = uiRoleMode === 'owner';
+    if (!isOwnerMode) {
+      toast(`⚠️ Barcode (${code}) စာရင်းထဲ မရှိသေးပါ`);
+      return;
+    }
+    if (meta.source === 'camera' && meta.continuous) {
+      toast(`⚠️ မရှိသေးသော ကုဒ်: ${code} (ကင်မရာပိတ်ပြီး ထည့်နိုင်ပါသည်)`);
+      return;
+    }
+    openQuickAddBarcodeModal(code, { addToCartAfter: !priceCheckMode });
+  }
+}
+
+function handleInventoryBarcodeScan(code) {
+  const bcInp = document.getElementById('i-barcode');
+  const existing = findItemByBarcode(store.state.inventory, store.activeBranch, code);
+  if (bcInp) bcInp.value = code;
+  if (existing) {
+    playScanSound('ok');
+    openQuickStockInModal(existing);
+  } else {
+    playScanSound('add');
+    toast(`🆕 Barcode အသစ် (${code}) — အိတ်အမည်နှင့် ဈေးနှုန်းဖြည့်ပါ`);
+    const nameInp = document.getElementById('i-name');
+    if (nameInp) nameInp.focus();
+  }
+}
+
+// ============================================================================
+// Modals: Price Check, Quick Add, Quick Stock-In, Repair Settle, Password, Split, Receipt
+// ============================================================================
+function openPriceCheckModal(item) {
+  const modal = document.createElement('div');
+  modal.className = 'modal-backdrop';
+  modal.innerHTML = `
+    <div class="modal-box" style="text-align:center;">
+      <div class="card-title">
+        <span>💰 အိတ်ဈေးနှုန်းနှင့် လက်ကျန် စစ်ဆေးချက်</span>
+        <button id="pc-close" class="btn btn-xs btn-outline">✕ ပိတ်မည်</button>
+      </div>
+      <div style="margin:6px 0;"><span class="prod-brand">${escapeHtml(item.brandName)}</span></div>
+      <div style="font-size:17px; font-weight:800; color:#0f172a; margin-bottom:3px;">${escapeHtml(item.itemName)}</div>
+      ${item.variant ? `<div style="font-size:13px; font-weight:700; color:#701a75; margin-bottom:3px;">🎨 ${escapeHtml(item.variant)}</div>` : ''}
+      <div style="font-size:12px; color:#64748b; margin-bottom:8px;">${escapeHtml(item.unit.split(' (')[0])}</div>
+      <div style="font-size:30px; font-weight:800; color:#701a75; background:#fdf4ff; border:1.5px solid #f0abfc; border-radius:14px; padding:12px; margin:8px 0;">
+        ${formatKs(item.sellPrice)}
+      </div>
+      <div style="font-size:13px; margin:9px 0; background:#f8fafc; padding:9px; border-radius:10px;">
+        လက်ကျန်: <strong style="color:${Number(item.qty) <= 3 ? '#dc2626' : '#701a75'};">${item.qty}</strong>
+      </div>
+      ${item.barcode ? `<div style="margin:8px 0; padding:6px; border:1px dashed #cbd5e1; border-radius:8px;">${renderBarcodeSVG(item.barcode)}<div style="font-size:11px; font-family:'Courier New',monospace;">${escapeHtml(item.barcode)}</div></div>` : ''}
+      <div style="display:flex; gap:8px; margin-top:12px;">
+        <button id="pc-add" class="btn btn-primary" style="flex:1;">🛒 ခြင်းတောင်းထဲထည့်မည်</button>
+        <button id="pc-ok" class="btn btn-outline">ပိတ်မည်</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  modal.querySelector('#pc-close').onclick = () => modal.remove();
+  modal.querySelector('#pc-ok').onclick = () => modal.remove();
+  modal.querySelector('#pc-add').onclick = () => {
+    addItemToCart(item);
+    playScanSound('add');
+    toast(`✅ ခြင်းတောင်းထဲ ထည့်ပြီး: ${item.itemName}`);
+    modal.remove();
+  };
+  modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+}
+
+function openQuickAddBarcodeModal(code, { addToCartAfter = true } = {}) {
+  const bId = store.activeBranch;
+  const modal = document.createElement('div');
+  modal.className = 'modal-backdrop';
+  modal.innerHTML = `
+    <div class="modal-box">
+      <div class="card-title">
+        <span>🆕 မရှိသေးသော Barcode အိတ်အသစ်ထည့်ရန်</span>
+        <button id="qa-close" class="btn btn-xs btn-outline">✕ ပိတ်မည်</button>
+      </div>
+      <p style="font-size:12px; color:#64748b; margin-bottom:10px;">
+        Barcode <strong style="color:#701a75;">${escapeHtml(code)}</strong> သည် စာရင်းထဲ မရှိသေးပါ။ အချက်အလက်ဖြည့်ပြီး ချက်ချင်း သိမ်းဆည်းနိုင်ပါသည်။
+      </p>
+      <div class="form-grid" style="margin-bottom:10px;">
+        <div class="field" style="grid-column:1 / -1;"><label>Barcode</label><input id="qa-bc" type="text" data-barcode-input="1" value="${escapeHtml(code)}" /></div>
+        <div class="field"><label>အုပ်စု</label><select id="qa-cat">${BAG_CATEGORIES.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}</select></div>
+        <div class="field"><label>အိတ်/ပစ္စည်းအမည် *</label><input id="qa-name" placeholder="ဥပမာ - Ladies Handbag" /></div>
+        <div class="field"><label>တံဆိပ်</label><input id="qa-brand" list="qa-brand-list" placeholder="ရိုးရိုးတံဆိပ်" /><datalist id="qa-brand-list">${store.state.customBrands.map((b) => `<option value="${escapeHtml(b)}">`).join('')}</datalist></div>
+        <div class="field"><label>အရောင် / ဆိုဒ်</label><input id="qa-var" placeholder="Black / Medium" /></div>
+        <div class="field"><label>ယူနစ်</label><select id="qa-unit">${BAG_UNITS.map((u) => `<option value="${escapeHtml(u)}">${escapeHtml(u)}</option>`).join('')}</select></div>
+        <div class="field"><label>အရင်းဈေး (Ks)</label><input id="qa-cost" type="number" placeholder="18000" /></div>
+        <div class="field"><label>ရောင်းဈေး (Ks) *</label><input id="qa-sell" type="number" placeholder="25000" /></div>
+        <div class="field"><label>အဝင် အရေအတွက်</label><input id="qa-qty" type="number" value="10" /></div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button id="qa-save" class="btn btn-primary" style="flex:1;">✅ သိမ်းပြီး ${addToCartAfter ? 'ခြင်းတောင်းထည့်မည်' : 'ပိတ်မည်'}</button>
+        <button id="qa-cancel" class="btn btn-outline">မလုပ်တော့ပါ</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  modal.querySelector('#qa-name').focus();
+  modal.querySelector('#qa-close').onclick = () => modal.remove();
+  modal.querySelector('#qa-cancel').onclick = () => modal.remove();
+  modal.querySelector('#qa-save').onclick = () => {
+    const bc = normalizeBarcode(modal.querySelector('#qa-bc').value);
+    const name = modal.querySelector('#qa-name').value.trim();
+    const brand = modal.querySelector('#qa-brand').value.trim() || 'ရိုးရိုးတံဆိပ်';
+    const variant = modal.querySelector('#qa-var').value.trim();
+    const cat = modal.querySelector('#qa-cat').value;
+    const unit = modal.querySelector('#qa-unit').value;
+    const cost = Number(modal.querySelector('#qa-cost').value || 0);
+    const sell = Number(modal.querySelector('#qa-sell').value || 0);
+    const qty = Number(modal.querySelector('#qa-qty').value || 0);
+    if (!name || sell <= 0) return toast('အိတ်အမည်နှင့် ရောင်းဈေး ထည့်ပါ');
+
+    const dup = bc ? findItemByBarcode(store.state.inventory, bId, bc) : null;
+    if (dup) {
+      playScanSound('error');
+      return toast(`⚠️ ဤ Barcode သည် "${dup.itemName}" တွင် သုံးထားပြီးဖြစ်ပါသည်`);
+    }
+
+    if (!store.state.customBrands.includes(brand)) store.state.customBrands.unshift(brand);
+    const newId = uid('prod');
+    const newItem = { branchId: bId, barcode: bc, category: cat, itemName: name, brandName: brand, variant, unit, costPrice: cost, sellPrice: sell, qty };
+    store.put('inventory', newId, newItem);
+    if (qty > 0) {
+      store.put('purchases', uid('pur'), { branchId: bId, barcode: bc, date: todayISO(), itemName: name, brandName: brand, unit, qty, costPrice: cost, totalCost: qty * cost });
+    }
+    const created = store.state.inventory.find((x) => x.id === newId) || { ...newItem, id: newId };
+    modal.remove();
+    if (addToCartAfter && tab === 'pos') addItemToCart(created);
+    playScanSound('add');
+    toast(`✅ "${name}" အသစ်သိမ်းဆည်းပြီးပါပြီ`);
+  };
+}
+
+function openQuickStockInModal(item) {
+  const modal = document.createElement('div');
+  modal.className = 'modal-backdrop';
+  modal.innerHTML = `
+    <div class="modal-box">
+      <div class="card-title">
+        <span>📥 အဝင်အရေအတွက် အမြန်တိုးရန်</span>
+        <button id="qs-close" class="btn btn-xs btn-outline">✕ ပိတ်မည်</button>
+      </div>
+      <div style="background:#fdf4ff; border:1px solid #f0abfc; border-radius:10px; padding:10px; margin-bottom:10px; font-size:12.5px;">
+        <strong>${escapeHtml(item.itemName)}</strong> (${escapeHtml(item.brandName)})<br/>
+        ${item.variant ? `🎨 ${escapeHtml(item.variant)} • ` : ''}Barcode: <code>${escapeHtml(item.barcode || '-')}</code> • လက်ရှိလက်ကျန်: <strong>${item.qty}</strong>
+      </div>
+      <div class="form-grid" style="margin-bottom:10px;">
+        <div class="field"><label>ထပ်တိုးမည့် အဝင်အရေအတွက်</label><input id="qs-qty" type="number" value="5" min="1" /></div>
+        <div class="field"><label>အရင်းဈေး (Cost Ks)</label><input id="qs-cost" type="number" value="${item.costPrice}" /></div>
+        <div class="field"><label>ရောင်းဈေး (Sell Ks)</label><input id="qs-sell" type="number" value="${item.sellPrice}" /></div>
+        <div class="field"><label>အရောင် / ဆိုဒ်</label><input id="qs-var" value="${escapeHtml(item.variant || '')}" /></div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button id="qs-save" class="btn btn-primary" style="flex:1;">✅ လက်ကျန်ပေါင်းထည့်မည်</button>
+        <button id="qs-label" class="btn btn-gold">🏷️ Hang-Tag</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  modal.querySelector('#qs-qty').focus();
+  modal.querySelector('#qs-close').onclick = () => modal.remove();
+  modal.querySelector('#qs-label').onclick = () => {
+    openLabelPrintModal({ items: [item], businessName: store.profile?.tenant?.businessName || 'Simple Bag POS', toast });
+  };
+  modal.querySelector('#qs-save').onclick = () => {
+    const addQty = Number(modal.querySelector('#qs-qty').value || 0);
+    const cost = Number(modal.querySelector('#qs-cost').value || item.costPrice);
+    const sell = Number(modal.querySelector('#qs-sell').value || item.sellPrice);
+    const variant = modal.querySelector('#qs-var').value.trim();
+    if (addQty <= 0) return toast('အရေအတွက် မှန်ကန်စွာ ထည့်ပါ');
+    store.put('inventory', item.id, { ...item, qty: Number(item.qty || 0) + addQty, costPrice: cost, sellPrice: sell, variant });
+    store.put('purchases', uid('pur'), { branchId: item.branchId, barcode: item.barcode || '', date: todayISO(), itemName: item.itemName, brandName: item.brandName, unit: item.unit, qty: addQty, costPrice: cost, totalCost: addQty * cost });
+    modal.remove();
+    playScanSound('add');
+    toast(`✅ "${item.itemName}" (+${addQty}) အဝင်စာရင်းသွင်းပြီးပါပြီ`);
+  };
+}
+
+function openRepairSettleModal(r) {
+  const totalFee = Number(r.totalFee || 0);
+  const deposit = Number(r.deposit || 0);
+  const bal = Math.max(0, totalFee - deposit);
+  const ticketCode = r.ticketCode || '';
+
+  const modal = document.createElement('div');
+  modal.className = 'modal-backdrop';
+  modal.innerHTML = `
+    <div class="modal-box">
+      <div class="card-title">
+        <span>🧵 ပြင်ဆင်/အော်ဒါ ငွေရှင်း &amp; ဘောင်ချာထုတ်ရန်</span>
+        <button id="rs-close" class="btn btn-xs btn-outline">✕ ပိတ်မည်</button>
+      </div>
+      <div style="background:#fdf4ff; border:1px solid #f0abfc; border-radius:11px; padding:10px; margin-bottom:10px; font-size:12.5px;">
+        <div><strong>လက်မှတ်:</strong> <code>${escapeHtml(ticketCode || '-')}</code> • <strong>ဆိုင်:</strong> ${escapeHtml(store.getBranchName(r.branchId))}</div>
+        <div><strong>ဖောက်သည်:</strong> ${escapeHtml(r.customerName)}</div>
+        <div><strong>အကြောင်းအရာ:</strong> ${escapeHtml(r.description)}</div>
+      </div>
+      ${ticketCode ? `<div style="text-align:center; margin-bottom:10px;">${renderBarcodeSVG(ticketCode)}</div>` : ''}
+      <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:10px; margin-bottom:10px; font-size:13px;">
+        <div style="display:flex; justify-content:space-between;"><span>စုစုပေါင်း ကျသင့်ငွေ:</span><strong>${formatKs(totalFee)}</strong></div>
+        <div style="display:flex; justify-content:space-between;"><span>ကြိုပေး စရန်ငွေ:</span><strong>-${formatKs(deposit)}</strong></div>
+        <div style="display:flex; justify-content:space-between; border-top:1px dashed #cbd5e1; margin-top:6px; padding-top:6px; font-size:16px; color:${bal > 0 ? '#dc2626' : '#166534'};">
+          <strong>ယခုကျန်ငွေ:</strong><strong>${formatKs(bal)}</strong>
+        </div>
+      </div>
+      <div class="field" style="margin-bottom:10px;">
+        <label>ကျန်ငွေ ပေးချေမှုနည်းလမ်း</label>
+        <select id="rs-pay">
+          <option value="Cash">💵 လက်ငင်း (Cash)</option>
+          <option value="KBZPay">📱 KBZPay / Wave</option>
+          <option value="Credit">📒 အကြွေး (Credit)</option>
+        </select>
+      </div>
+      <button id="rs-confirm" class="btn btn-primary btn-block" style="padding:12px;">🧾 ငွေရှင်းပြီး ဘောင်ချာထုတ်မည်</button>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  modal.querySelector('#rs-close').onclick = () => modal.remove();
+  modal.querySelector('#rs-confirm').onclick = () => {
+    const pay = modal.querySelector('#rs-pay').value;
+    store.put('repairs', r.id, { ...r, status: 'done', settledDate: todayISO(), settledPayment: pay });
+    const brIdx = store.getBranches().findIndex((b) => b.branchId === r.branchId) + 1;
+    const vNo = voucherNoFor(brIdx || 1);
+    const saleObj = {
+      branchId: r.branchId,
+      voucherNo: vNo,
+      date: todayISO(),
+      time: new Date().toTimeString().slice(0, 5),
+      items: [{
+        barcode: ticketCode,
+        itemName: r.description,
+        brandName: 'Repair/Order',
+        variant: '',
+        qty: 1,
+        sellPrice: totalFee,
+        costPrice: 0
+      }],
+      subTotal: totalFee,
+      discount: 0,
+      totalAmount: totalFee,
+      receivedAmount: pay === 'Credit' ? deposit : totalFee,
+      totalCost: 0,
+      profit: totalFee,
+      paymentMethod: pay,
+      customerName: r.customerName,
+      note: `လက်မှတ်: ${ticketCode || '-'} • စရန်ကြိုပေး: ${formatKs(deposit)} • လာရွေးချိန်ပေးငွေ (${pay}): ${formatKs(bal)}`
+    };
+    store.put('sales', uid('sale'), saleObj);
+    if (pay === 'Credit' && bal > 0) {
+      store.put('receivables', uid('recv'), {
+        branchId: r.branchId,
+        voucherNo: vNo,
+        date: todayISO(),
+        customerName: r.customerName,
+        totalCredit: bal,
+        balance: bal
+      });
+    }
+    modal.remove();
+    playScanSound('ok');
+    openReceiptModal(saleObj);
+  };
 }
 
 function openChangePasswordModal() {
@@ -736,7 +1187,7 @@ function requireOwnerPassword(actionTitle, onSuccess) {
     <div class="modal-box">
       <div class="card-title">🔐 Owner Password အတည်ပြုပါ</div>
       <p style="font-size:12px; color:#64748b; margin-bottom:10px;">
-        <strong>${actionTitle}</strong> ပြုလုပ်ရန် ဆိုင်ပိုင်ရှင် စကားဝှက် ထည့်သွင်းပါ။
+        <strong>${escapeHtml(actionTitle)}</strong> ပြုလုပ်ရန် ဆိုင်ပိုင်ရှင် စကားဝှက် ထည့်သွင်းပါ။
       </p>
       <div class="field" style="margin-bottom:12px;"><label>Owner Password</label><input id="pin-verify-inp" type="password" placeholder="Password ရိုက်ပါ" /></div>
       <div style="display:flex; gap:8px;">
@@ -749,19 +1200,22 @@ function requireOwnerPassword(actionTitle, onSuccess) {
   const inp = document.getElementById('pin-verify-inp');
   inp.focus();
   document.getElementById('pin-cancel').onclick = () => modal.remove();
-  document.getElementById('pin-ok').onclick = () => {
+  const submit = () => {
     if (inp.value.trim() === String(store.state.ownerPin || '1234')) {
       modal.remove();
       onSuccess();
     } else {
+      playScanSound('error');
       toast('❌ Owner Password မှားယွင်းနေပါသည်');
       inp.value = '';
       inp.focus();
     }
   };
+  document.getElementById('pin-ok').onclick = submit;
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
 }
 
-// Bag Carton / Dozen / 3-in-1 Set Split Modal (ဖာ / ဒါဇင် / အစုံ မှ ၁ လုံးချင်း ခွဲရောင်းရန်)
+// Bag Carton / Dozen / 3-in-1 Set Split Modal with separate retail barcode
 function openPackSplitModal(invItem) {
   const modal = document.createElement('div');
   modal.className = 'modal-backdrop';
@@ -771,21 +1225,28 @@ function openPackSplitModal(invItem) {
 
   modal.innerHTML = `
     <div class="modal-box">
-      <div class="card-title">📦 ဖာ / ဒါဇင် / အစုံ ခွဲရောင်းရန် (Set & Pack Split)</div>
+      <div class="card-title">📦 ဖာ / ဒါဇင် / အစုံ ခွဲရောင်းရန် (Set &amp; Pack Split)</div>
       <p style="font-size:13px; margin-bottom:10px;">
-        <strong>${invItem.itemName} (${invItem.brandName})</strong><br/>
-        လက်ရှိယူနစ်: ${invItem.unit.split(' (')[0]} (လက်ကျန်: <strong>${invItem.qty}</strong>)
+        <strong>${escapeHtml(invItem.itemName)} (${escapeHtml(invItem.brandName)})</strong><br/>
+        လက်ရှိယူနစ်: ${escapeHtml(invItem.unit.split(' (')[0])} (လက်ကျန်: <strong>${invItem.qty}</strong>)
       </p>
-      <div class="form-grid" style="margin-bottom:12px;">
+      <div class="form-grid" style="margin-bottom:10px;">
         <div class="field"><label>ခွဲထုတ်မည့် အရေအတွက် (ဖာ/ဒါဇင်/အစုံ)</label><input id="sp-bags" type="number" value="1" min="1" max="${invItem.qty}" /></div>
         <div class="field"><label>၁ ဖာ/အစုံတွင် ပါဝင်သည့် အရေအတွက် (လုံး/ခု)</label><input id="sp-mult" type="number" value="${defaultPieces}" min="2" /></div>
         <div class="field">
           <label>ပြောင်းလဲမည့် လက်လီယူနစ်အသေး</label>
           <select id="sp-target">
-            <option value="၁ လုံး / ၁ ခု / ၁ ချောင်း / ၁ ကွင်း (အသေးဆုံးလက်လီ)">၁ လုံး / ၁ ခု / ၁ ချောင်း (အသေးဆုံးလက်လီ)</option>
+            <option value="${UNIT_RETAIL}">၁ လုံး / ၁ ခု / ၁ ချောင်း (အသေးဆုံးလက်လီ)</option>
           </select>
         </div>
         <div class="field"><label>လက်လီ ၁ လုံးချင်း ရောင်းဈေး (Ks)</label><input id="sp-sell" type="number" placeholder="အလိုအလျောက် တွက်ပေးပါမည်" /></div>
+      </div>
+      <div class="field" style="margin-bottom:12px;">
+        <label>လက်လီ ၁ လုံးချင်း Barcode (သီးခြားထားလိုပါက — မထည့်လည်းရပါ)</label>
+        <div class="input-with-btn">
+          <input id="sp-bc" type="text" data-barcode-input="1" placeholder="လက်လီ Barcode ဖတ်ရန် သို့မဟုတ် ကုဒ်ထုတ်ရန်" />
+          <button type="button" id="sp-gen" class="btn btn-xs btn-gold">⚡ ကုဒ်ထုတ်</button>
+        </div>
       </div>
       <div style="display:flex; gap:8px;">
         <button id="sp-confirm" class="btn btn-primary" style="flex:1;">✅ ခွဲထုတ်မည်</button>
@@ -794,23 +1255,58 @@ function openPackSplitModal(invItem) {
     </div>
   `;
   document.body.appendChild(modal);
-  document.getElementById('sp-cancel').onclick = () => modal.remove();
-  document.getElementById('sp-confirm').onclick = () => {
-    const splitQty = Number(document.getElementById('sp-bags').value || 0);
-    const mult = Number(document.getElementById('sp-mult').value || 0);
+  modal.querySelector('#sp-gen').onclick = () => {
+    modal.querySelector('#sp-bc').value = generateInternalBarcode(store.state.inventory);
+  };
+  modal.querySelector('#sp-cancel').onclick = () => modal.remove();
+  modal.querySelector('#sp-confirm').onclick = () => {
+    const splitQty = Number(modal.querySelector('#sp-bags').value || 0);
+    const mult = Number(modal.querySelector('#sp-mult').value || 0);
     if (splitQty <= 0 || splitQty > Number(invItem.qty) || mult < 2) return toast('အရေအတွက် မှန်ကန်စွာ ထည့်ပါ');
-    const targetUnit = document.getElementById('sp-target').value;
+    const targetUnit = modal.querySelector('#sp-target').value;
+    const retailBc = normalizeBarcode(modal.querySelector('#sp-bc').value);
     const unitCost = Math.round(Number(invItem.costPrice || 0) / mult);
-    const customSell = Number(document.getElementById('sp-sell').value || 0);
+    const customSell = Number(modal.querySelector('#sp-sell').value || 0);
     const defaultSell = customSell > 0 ? customSell : Math.round((Number(invItem.sellPrice || 0) / mult) / 500) * 500;
     const addedUnits = splitQty * mult;
 
+    const existingSmall = store.state.inventory.find(
+      (x) => x.branchId === invItem.branchId && x.itemName === invItem.itemName && x.brandName === invItem.brandName && (x.variant || '') === (invItem.variant || '') && x.unit === targetUnit
+    );
+    if (retailBc) {
+      const dup = findItemByBarcode(
+        store.state.inventory.filter((x) => !existingSmall || x.id !== existingSmall.id),
+        invItem.branchId,
+        retailBc
+      );
+      if (dup) {
+        playScanSound('error');
+        return toast(`⚠️ Barcode (${retailBc}) သည် "${dup.itemName}" တွင် သုံးထားပြီးဖြစ်ပါသည်`);
+      }
+    }
+
     store.put('inventory', invItem.id, { ...invItem, qty: Number(invItem.qty) - splitQty });
-    const existingSmall = store.state.inventory.find((x) => x.branchId === invItem.branchId && x.itemName === invItem.itemName && x.brandName === invItem.brandName && x.unit === targetUnit);
     if (existingSmall) {
-      store.put('inventory', existingSmall.id, { ...existingSmall, qty: Number(existingSmall.qty || 0) + addedUnits, costPrice: unitCost, sellPrice: customSell > 0 ? customSell : existingSmall.sellPrice });
+      store.put('inventory', existingSmall.id, {
+        ...existingSmall,
+        barcode: retailBc || existingSmall.barcode || '',
+        qty: Number(existingSmall.qty || 0) + addedUnits,
+        costPrice: unitCost,
+        sellPrice: customSell > 0 ? customSell : existingSmall.sellPrice
+      });
     } else {
-      store.put('inventory', uid('prod'), { branchId: invItem.branchId, category: invItem.category || 'အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ်', itemName: invItem.itemName, brandName: invItem.brandName, variant: invItem.variant || '', unit: targetUnit, costPrice: unitCost, sellPrice: defaultSell, qty: addedUnits });
+      store.put('inventory', uid('prod'), {
+        branchId: invItem.branchId,
+        barcode: retailBc,
+        category: invItem.category || 'အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ်',
+        itemName: invItem.itemName,
+        brandName: invItem.brandName,
+        variant: invItem.variant || '',
+        unit: targetUnit,
+        costPrice: unitCost,
+        sellPrice: defaultSell,
+        qty: addedUnits
+      });
     }
     modal.remove();
     toast(`${splitQty} ယူနစ်ကို လက်လီ ${addedUnits} လုံး သို့ ခွဲပြီးပါပြီ`);
@@ -833,17 +1329,17 @@ function openReceiptModal(voucher) {
         <button id="rc-close" class="btn btn-xs btn-outline">✕ ပိတ်မည်</button>
       </div>
       <div id="printable-receipt" class="receipt-paper">
-        <div style="text-align:center; font-weight:bold; font-size:15px;">${bizName}</div>
-        <div style="text-align:center; font-size:12px;">${brName} ${brPhone ? `• ${brPhone}` : ''}</div>
+        <div style="text-align:center; font-weight:bold; font-size:15px;">${escapeHtml(bizName)}</div>
+        <div style="text-align:center; font-size:12px;">${escapeHtml(brName)} ${brPhone ? `• ${escapeHtml(brPhone)}` : ''}</div>
         <div style="border-top:1px dashed #000; margin:6px 0;"></div>
-        <div>ဘောင်ချာ: <strong>${voucher.voucherNo}</strong></div>
-        <div>ရက်စွဲ: ${voucher.date} ${voucher.time || ''}</div>
-        <div>ဝယ်သူ: ${voucher.customerName} (${voucher.paymentMethod})</div>
-        ${voucher.note ? `<div>မှတ်ချက်: <strong>${voucher.note}</strong></div>` : ''}
+        <div>ဘောင်ချာ: <strong>${escapeHtml(voucher.voucherNo)}</strong></div>
+        <div>ရက်စွဲ: ${escapeHtml(voucher.date)} ${escapeHtml(voucher.time || '')}</div>
+        <div>ဝယ်သူ: ${escapeHtml(voucher.customerName)} (${escapeHtml(voucher.paymentMethod)})</div>
+        ${voucher.note ? `<div>မှတ်ချက်: <strong>${escapeHtml(voucher.note)}</strong></div>` : ''}
         <div style="border-top:1px dashed #000; margin:6px 0;"></div>
         ${(voucher.items || []).map((it) => `
           <div style="margin-bottom:4px;">
-            <div><strong>${it.itemName}</strong> (${it.brandName})</div>
+            <div><strong>${escapeHtml(it.itemName)}</strong> (${escapeHtml(it.brandName)}${it.variant ? ` - ${escapeHtml(it.variant)}` : ''})</div>
             <div style="display:flex; justify-content:space-between;"><span>${formatKs(it.sellPrice)} × ${it.qty}</span><span>${formatKs(it.sellPrice * it.qty)}</span></div>
           </div>
         `).join('')}
@@ -858,6 +1354,9 @@ function openReceiptModal(voucher) {
         <button id="btn-bt-print" class="btn btn-primary btn-block">🔵 Bluetooth Printer ဖြင့် တိုက်ရိုက်ထုတ်မည်</button>
         <button id="btn-sys-print" class="btn btn-gold btn-block">🖨️ Wi-Fi / USB / Android Printer ဖြင့် ထုတ်မည်</button>
         <button id="btn-share-rc" class="btn btn-outline btn-block">📲 Viber / Messenger သို့ ဘောင်ချာပို့မည်</button>
+      </div>
+      <div class="cam-hint">
+        💡 Printer Firmware တွင် မြန်မာ Font မပါပါက Bluetooth Direct တွင် စာလုံးလွဲတတ်သဖြင့် <strong>Wi-Fi / USB / Android Printer</strong> ခလုတ်ကို အသုံးပြုပါ။
       </div>
     </div>
   `;
@@ -879,32 +1378,40 @@ function openReceiptModal(voucher) {
   };
 }
 
+// ============================================================================
+// Session & Root Render
+// ============================================================================
 async function startSession(p) {
   loginErrMsg = '';
   profile = p;
   uiRoleMode = (p.role === 'staff' || p.role === 'manager') ? 'cashier' : 'owner';
   if (p.role === 'founder') tenants = await fetchTenants();
   if (store) store.unsubs.forEach((u) => u());
-  store = new BagStore(p, () => render());
+  store = new BagStore(p, handleStoreUpdate);
   render();
 }
 
 function render() {
+  renderDeferred = false;
   applyDeviceLayoutMode();
+
+  // 1. Login Screen
   if (!profile) {
     root.innerHTML = `
       <div class="login-wrap"><div class="login-card">
         <div class="brand-badge">👜</div>
         <h1>Simple Bag POS</h1>
-        <p>ပြည်တွင်းဖြစ်နှင့် နိုင်ငံခြားဖြစ် အိတ်မျိုးစုံဆိုင် POS စနစ်</p>
-        ${loginErrMsg ? `<div style="background:#fee2e2; color:#991b1b; padding:10px; border-radius:10px; font-size:12px; margin-bottom:12px; text-align:left;"><strong>Google Login:</strong> ${loginErrMsg}</div>` : ''}
-        <button id="btn-g" class="btn btn-primary btn-block" style="padding:14px;">🔐 Google Account ဖြင့် ဝင်ရောက်မည်</button>
-        <div style="margin:14px 0; font-size:12px; color:#94a3b8;">— သို့မဟုတ် Email ဖြင့် တိုက်ရိုက်ဝင်ရန် —</div>
-        <div style="display:flex; gap:8px;">
-          <input id="off-email" type="email" value="${FOUNDER_EMAIL}" placeholder="example@gmail.com" style="flex:1; padding:10px; border:1.5px solid #e2e8f0; border-radius:10px;" />
+        <p>ပြည်တွင်းဖြစ်နှင့် နိုင်ငံခြားဖြစ် အိတ်မျိုးစုံဆိုင် Barcode POS စနစ်</p>
+        ${loginErrMsg ? `<div style="background:#fee2e2; color:#991b1b; padding:10px; border-radius:10px; font-size:12px; margin-bottom:12px; text-align:left;"><strong>Google Login:</strong> ${escapeHtml(loginErrMsg)}</div>` : ''}
+        <button id="btn-g" class="btn btn-primary btn-block" style="padding:13px;">🔐 Google Account ဖြင့် ဝင်ရောက်မည်</button>
+        <div style="margin:13px 0; font-size:12px; color:#94a3b8;">— သို့မဟုတ် Email ဖြင့် တိုက်ရိုက်ဝင်ရန် —</div>
+        <div style="display:flex; gap:7px; margin-bottom:14px;">
+          <input id="off-email" type="email" value="${FOUNDER_EMAIL}" placeholder="example@gmail.com" style="flex:1; padding:10px; border:1.5px solid #e2e8f0; border-radius:10px; min-width:0;" />
           <button id="btn-off" class="btn btn-outline">ဝင်မည်</button>
         </div>
+        <button id="btn-login-guide" class="btn btn-sm btn-outline btn-block">📞 ဆက်သွယ်ရန် / သက်တမ်းတိုး &amp; လမ်းညွှန်စာအုပ်</button>
       </div></div>`;
+    document.getElementById('btn-login-guide').onclick = () => openQuickGuideModal(toast);
     document.getElementById('btn-g').onclick = async () => {
       try {
         if (!isFirebaseConfigured) {
@@ -939,6 +1446,7 @@ function render() {
     return;
   }
 
+  // 2. Founder Console (never included in User Guide)
   if (profile.role === 'founder' && !previewPOS) {
     root.innerHTML = `
       <div class="topbar">
@@ -964,12 +1472,12 @@ function render() {
             <thead><tr><th>ဆိုင်အမည်</th><th>Gmail</th><th>အခြေအနေ</th><th>သက်တမ်းကုန်ရက်</th><th>စီမံရန်</th></tr></thead>
             <tbody>
               ${tenants.map((t) => `<tr>
-                <td><strong>${t.businessName}</strong></td><td>${t.ownerEmail}</td>
-                <td><span class="badge ${t.planStatus === 'active' ? 'badge-active' : 'badge-expired'}">${t.planStatus.toUpperCase()}</span></td>
-                <td>${t.expireDate}</td>
+                <td><strong>${escapeHtml(t.businessName)}</strong></td><td>${escapeHtml(t.ownerEmail)}</td>
+                <td><span class="badge ${t.planStatus === 'active' ? 'badge-active' : 'badge-expired'}">${escapeHtml(t.planStatus.toUpperCase())}</span></td>
+                <td>${escapeHtml(t.expireDate)}</td>
                 <td style="display:flex; gap:6px;">
-                  <button class="btn btn-sm btn-outline" data-tog="${t.tenantId}" data-st="${t.planStatus}">${t.planStatus === 'active' ? 'ပိတ်မည်' : 'ပြန်ဖွင့်မည်'}</button>
-                  <button class="btn btn-sm btn-primary" data-ext="${t.tenantId}" data-ex="${t.expireDate}">+၃၀ ရက်</button>
+                  <button class="btn btn-sm btn-outline" data-tog="${escapeHtml(t.tenantId)}" data-st="${escapeHtml(t.planStatus)}">${t.planStatus === 'active' ? 'ပိတ်မည်' : 'ပြန်ဖွင့်မည်'}</button>
+                  <button class="btn btn-sm btn-primary" data-ext="${escapeHtml(t.tenantId)}" data-ex="${escapeHtml(t.expireDate)}">+၃၀ ရက်</button>
                 </td>
               </tr>`).join('')}
             </tbody>
@@ -1010,12 +1518,23 @@ function render() {
     return;
   }
 
+  // 3. Expired Subscription Screen — shows Renewal Contact Card directly
   if (profile.tenant?.planStatus === 'expired') {
-    root.innerHTML = `<div class="login-wrap"><div class="login-card"><h1>⏳ သက်တမ်းကုန်ဆုံးပါပြီ</h1><p>ဆက်လက်အသုံးပြုရန် App Founder ထံ ဆက်သွယ်၍ သက်တမ်းတိုးပေးပါရန်။</p><button id="exp-out" class="btn btn-primary btn-block">ထွက်မည်</button></div></div>`;
+    root.innerHTML = `
+      <div class="login-wrap">
+        <div class="login-card" style="text-align:left; max-width:480px;">
+          <h1 style="text-align:center;">⏳ သက်တမ်းကုန်ဆုံးပါပြီ</h1>
+          <p style="text-align:center;">ဆက်လက်အသုံးပြုရန် အောက်ပါဖုန်း / Viber မှတစ်ဆင့် သက်တမ်းတိုးပေးပါရန်။</p>
+          ${renderContactCardHTML('📞 သက်တမ်းတိုး ဆက်သွယ်ရန်')}
+          <button id="exp-out" class="btn btn-primary btn-block">ထွက်မည်</button>
+        </div>
+      </div>`;
+    bindGuideEvents(root, toast);
     document.getElementById('exp-out').onclick = () => { localStorage.removeItem(SESSION_KEY); profile = null; render(); };
     return;
   }
 
+  // 4. Main POS App (Owner Mode & Cashier Mode)
   const isOwnerMode = uiRoleMode === 'owner';
   const branches = store.getBranches();
   if (store.activeBranch !== 'all_shops' && !branches.some((b) => b.branchId === store.activeBranch)) {
@@ -1024,6 +1543,7 @@ function render() {
   const activeB = store.activeBranch;
   const sum = store.getSummary(rStart, rEnd);
   const kpi = sum[activeB] || { sales: 0, netProfit: 0, stockQty: 0, receivables: 0 };
+  const repairPending = store.getPendingRepairCount(activeB);
   const pendingCount = store.getPendingQueue().length;
 
   root.innerHTML = `
@@ -1033,21 +1553,21 @@ function render() {
         <span class="sync-pill ${navigator.onLine ? '' : 'offline'}">${navigator.onLine ? (pendingCount > 0 ? `● Syncing (${pendingCount})` : '● Sync') : `● Offline${pendingCount > 0 ? ` (${pendingCount})` : ''}`}</span>
       </div>
       <div class="topbar-actions">
-        <button id="btn-device-mode" class="btn btn-sm btn-outline">
+        <button id="btn-device-mode" class="btn btn-xs btn-outline">
           ${deviceLayoutMode === 'tablet' ? '📟 Tablet Mode' : '📱 Phone Mode'}
         </button>
-        <button id="btn-role-switch" class="btn btn-sm ${isOwnerMode ? 'btn-gold' : 'btn-outline'}">
+        <button id="btn-role-switch" class="btn btn-xs ${isOwnerMode ? 'btn-gold' : 'btn-outline'}">
           ${isOwnerMode ? '👔 Owner Mode' : '🧑‍💻 Cashier Mode'}
         </button>
-        ${isOwnerMode ? `<button id="btn-top-pass" class="btn btn-outline btn-sm">🔐 Password</button>` : ''}
-        ${profile.role === 'founder' ? `<button id="bk-f" class="btn btn-gold btn-sm">👑 Founder</button>` : ''}
-        ${isOwnerMode ? `<button id="ex-btn" class="btn btn-gold btn-sm">📊 Excel</button>` : ''}
-        <button id="lo-btn" class="btn btn-outline btn-sm">ထွက်မည်</button>
+        ${isOwnerMode ? `<button id="btn-top-pass" class="btn btn-outline btn-xs">🔐 Password</button>` : ''}
+        ${profile.role === 'founder' ? `<button id="bk-f" class="btn btn-gold btn-xs">👑 Founder</button>` : ''}
+        ${isOwnerMode ? `<button id="ex-btn" class="btn btn-gold btn-xs">📊 Excel</button>` : ''}
+        <button id="lo-btn" class="btn btn-outline btn-xs">ထွက်မည်</button>
       </div>
     </div>
 
     <div class="branch-bar">
-      ${branches.map((b) => `<button class="branch-chip ${activeB === b.branchId ? 'active' : ''}" data-br="${b.branchId}">🏪 ${b.name}</button>`).join('')}
+      ${branches.map((b) => `<button class="branch-chip ${activeB === b.branchId ? 'active' : ''}" data-br="${escapeHtml(b.branchId)}">🏪 ${escapeHtml(b.name)}</button>`).join('')}
       ${isOwnerMode ? `<button class="branch-chip consolidated ${activeB === 'all_shops' ? 'active' : ''}" data-br="all_shops">📈 ပေါင်းချုပ် (${branches.length})</button>` : ''}
       ${isOwnerMode ? `<button id="btn-quick-add-branch" class="btn btn-xs btn-outline">➕ ဆိုင်ထပ်တိုးရန်</button>` : ''}
     </div>
@@ -1055,23 +1575,30 @@ function render() {
     <div class="nav-tabs">
       <button class="nav-tab ${tab === 'pos' ? 'active' : ''}" data-tb="pos">🧾 POS အရောင်း</button>
       <button class="nav-tab ${tab === 'inv' ? 'active' : ''}" data-tb="inv">👜 အိတ်စာရင်း &amp; အဝင်</button>
-      <button class="nav-tab ${tab === 'rep_ord' ? 'active' : ''}" data-tb="rep_ord">🧵 ပြင်ဆင်/အော်ဒါ</button>
-      <button class="nav-tab ${tab === 'dmg' ? 'active' : ''}" data-tb="dmg">⚠️ ပျက်စီး/ဇစ်ပျက်</button>
+      <button class="nav-tab ${tab === 'rep_ord' ? 'active' : ''}" data-tb="rep_ord">🧵 ပြင်ဆင် / အော်ဒါ${repairPending > 0 ? ` (${repairPending})` : ''}</button>
+      <button class="nav-tab ${tab === 'dmg' ? 'active' : ''}" data-tb="dmg">⚠️ ပျက်စီး / ဇစ်ပျက်</button>
       <button class="nav-tab ${tab === 'trf' ? 'active' : ''}" data-tb="trf">🚚 ဆိုင်ခွဲလွှဲပြောင်း</button>
       <button class="nav-tab ${tab === 'fin' ? 'active' : ''}" data-tb="fin">💸 စရိတ် &amp; အကြွေး</button>
       ${isOwnerMode ? `<button class="nav-tab ${tab === 'rep' ? 'active' : ''}" data-tb="rep">📊 ပေါင်းချုပ် Report</button>` : ''}
       ${isOwnerMode ? `<button class="nav-tab ${tab === 'set' ? 'active' : ''}" data-tb="set">⚙️ ဆိုင်ခွဲ &amp; Password</button>` : ''}
+      <button class="nav-tab ${tab === 'guide' ? 'active' : ''}" data-tb="guide">📖 လမ်းညွှန် &amp; ဆက်သွယ်</button>
     </div>
 
     <div class="container">
       <div class="kpi-grid">
-        <div class="kpi-card"><div class="kpi-label">${store.getBranchName(activeB)} ရောင်းရငွေ</div><div class="kpi-val">${formatKs(kpi.sales)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">${escapeHtml(store.getBranchName(activeB))} ရောင်းရငွေ</div><div class="kpi-val">${formatKs(kpi.sales)}</div></div>
         ${isOwnerMode ? `<div class="kpi-card gold"><div class="kpi-label">အသားတင်အမြတ်</div><div class="kpi-val" style="color:#701a75;">${formatKs(kpi.netProfit)}</div></div>` : ''}
         <div class="kpi-card"><div class="kpi-label">လက်ကျန်အိတ်/ပစ္စည်း</div><div class="kpi-val">${kpi.stockQty.toLocaleString()}</div></div>
         <div class="kpi-card danger"><div class="kpi-label">အကြွေးရရန်ကျန်</div><div class="kpi-val" style="color:#dc2626;">${formatKs(kpi.receivables)}</div></div>
+        <div class="kpi-card blue" id="kpi-rep-card" style="cursor:pointer;" title="ပြင်ဆင်/အော်ဒါ လက်မှတ်များ ကြည့်ရန်"><div class="kpi-label">ပြင်ဆင်/အော်ဒါ ကျန်</div><div class="kpi-val" style="color:${repairPending > 0 ? '#0369a1' : '#64748b'};">${repairPending} ခု</div></div>
       </div>
       <div id="body-area"></div>
     </div>`;
+
+  document.getElementById('kpi-rep-card').onclick = () => {
+    tab = 'rep_ord';
+    render();
+  };
 
   document.getElementById('btn-device-mode').onclick = () => {
     deviceLayoutMode = deviceLayoutMode === 'tablet' ? 'phone' : 'tablet';
@@ -1099,16 +1626,27 @@ function render() {
   if (document.getElementById('btn-top-pass')) document.getElementById('btn-top-pass').onclick = openChangePasswordModal;
   if (document.getElementById('btn-quick-add-branch')) document.getElementById('btn-quick-add-branch').onclick = () => { tab = 'set'; render(); };
   if (document.getElementById('bk-f')) document.getElementById('bk-f').onclick = () => { previewPOS = false; render(); };
-  document.getElementById('lo-btn').onclick = async () => { localStorage.removeItem(SESSION_KEY); if (auth) await signOut(auth); profile = null; render(); };
+  document.getElementById('lo-btn').onclick = async () => {
+    await stopActiveCameraScanner();
+    localStorage.removeItem(SESSION_KEY);
+    if (auth) await signOut(auth);
+    profile = null;
+    render();
+  };
   if (document.getElementById('ex-btn')) document.getElementById('ex-btn').onclick = async () => { await exportExcel(store, rStart, rEnd); toast('Excel ဖိုင် ထုတ်ပြီးပါပြီ'); };
 
-  root.querySelectorAll('[data-br]').forEach((b) => b.onclick = () => {
+  root.querySelectorAll('[data-br]').forEach((b) => b.onclick = async () => {
+    await stopActiveCameraScanner();
     store.activeBranch = b.dataset.br;
     store.state.cart = [];
-    if (b.dataset.br === 'all_shops') tab = 'rep';
+    if (b.dataset.br === 'all_shops' && (tab === 'pos' || tab === 'trf')) tab = isOwnerMode ? 'rep' : 'inv';
     render();
   });
-  root.querySelectorAll('[data-tb]').forEach((b) => b.onclick = () => { tab = b.dataset.tb; render(); });
+  root.querySelectorAll('[data-tb]').forEach((b) => b.onclick = async () => {
+    await stopActiveCameraScanner();
+    tab = b.dataset.tb;
+    render();
+  });
 
   const area = document.getElementById('body-area');
   if (tab === 'pos') renderPOS(area);
@@ -1119,10 +1657,14 @@ function render() {
   else if (tab === 'fin') renderFin(area);
   else if (tab === 'rep') renderRep(area);
   else if (tab === 'set') renderSettings(area);
+  else if (tab === 'guide') {
+    area.innerHTML = renderGuideBookHTML('');
+    bindGuideEvents(area, toast);
+  }
 }
 
 // ============================================================================
-// Tab 1: POS Counter Billing (Card Grid + 0ms Offline + Phone/Tablet Mod + Zero Keyboard Bug)
+// Tab 1: POS Counter Billing (Hardware + Camera Scan + REP Tickets + Price Check)
 // ============================================================================
 function renderPOS(el) {
   if (store.activeBranch === 'all_shops') {
@@ -1130,23 +1672,34 @@ function renderPOS(el) {
     return;
   }
 
+  const speedLabel = { fast: 'Fast', auto: 'Auto', slow: 'Slow BT' }[loadScanPrefs().speedMode] || 'Auto';
+
   el.innerHTML = `
     <div class="grid-2">
-      <div class="card" style="min-width:0; max-width:100%;">
+      <div class="card">
         <div class="card-title">
           <span>👜 အိတ်နှင့် ဆက်စပ်ပစ္စည်း ရွေးချယ်ရန်</span>
           ${store.state.heldOrders.length > 0 ? `<button id="btn-resume-hold" class="btn btn-xs btn-outline">⏸️ ဆိုင်းထားစာရင်း (${store.state.heldOrders.length})</button>` : ''}
         </div>
+
+        <div class="scan-toolbar">
+          <button id="btn-pos-cam" class="btn btn-xs btn-primary">📷 Scan</button>
+          <button id="btn-price-check" class="btn btn-xs ${priceCheckMode ? 'pricecheck-on' : 'btn-outline'}">${priceCheckMode ? '💰 ဈေးစစ် Mode: ON' : '💰 ဈေးစစ် Mode'}</button>
+          <button id="btn-scan-test" class="btn btn-xs btn-outline">⚙️ Scanner စမ်းသပ်</button>
+          <span class="scan-status ${priceCheckMode ? 'warn' : ''}">${priceCheckMode ? '● Price Check ON' : `● Scanner Ready (${speedLabel})`}</span>
+        </div>
+
         <div id="pos-cat-bar" class="cat-bar">
           <button class="cat-chip ${selectedCat === 'ALL' ? 'active' : ''}" data-cat="ALL">အားလုံး</button>
-          ${BAG_CATEGORIES.map((c) => `<button class="cat-chip ${selectedCat === c ? 'active' : ''}" data-cat="${c}">${c}</button>`).join('')}
+          ${BAG_CATEGORIES.map((c) => `<button class="cat-chip ${selectedCat === c ? 'active' : ''}" data-cat="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join('')}
         </div>
+
         <div class="field" style="margin-bottom:10px;">
-          <input id="q-prod" type="text" autocomplete="off" placeholder="🔍 Handbag, Backpack, Luggage, ရှမ်းလွယ်အိတ်, ဇစ်, ကြိုး ရိုက်ရှာပါ..." value="${qProd}" />
+          <input id="q-prod" type="text" data-scan-search="1" autocomplete="off" placeholder="🔍 Handbag, Luggage, အရောင်, Barcode သို့ REP-... ရိုက်ရှာ/Scan ဖတ်ပါ..." value="${escapeHtml(qProd)}" />
         </div>
         <div id="pos-prod-grid" class="prod-grid"></div>
       </div>
-      <div class="card" id="pos-cart-panel" style="min-width:0; max-width:100%;"></div>
+      <div class="card" id="pos-cart-panel"></div>
     </div>
 
     <div id="phone-float-cart" class="phone-float-bar" style="display:none;"></div>
@@ -1158,14 +1711,14 @@ function renderPOS(el) {
         <tbody>
           ${store.state.sales.filter((s) => s.branchId === store.activeBranch).slice(0, 20).map((s) => `
             <tr>
-              <td><strong>${s.voucherNo}</strong></td>
-              <td>${s.date}</td>
-              <td>${s.customerName}</td>
-              <td><span class="badge ${s.paymentMethod === 'Credit' ? 'badge-credit' : 'badge-active'}">${s.paymentMethod}</span></td>
+              <td><strong>${escapeHtml(s.voucherNo)}</strong></td>
+              <td>${escapeHtml(s.date)}</td>
+              <td>${escapeHtml(s.customerName)}</td>
+              <td><span class="badge ${s.paymentMethod === 'Credit' ? 'badge-credit' : 'badge-active'}">${escapeHtml(s.paymentMethod)}</span></td>
               <td class="num"><strong>${formatKs(s.totalAmount)}</strong></td>
               <td style="display:flex; gap:5px;">
-                <button class="btn btn-xs btn-primary" data-print-sale="${s.id}">🖨️ ဘောင်ချာ</button>
-                <button class="btn btn-xs btn-danger" data-del-sale="${s.id}">ဖျက်မည်</button>
+                <button class="btn btn-xs btn-primary" data-print-sale="${escapeHtml(s.id)}">🖨️ ဘောင်ချာ</button>
+                <button class="btn btn-xs btn-danger" data-del-sale="${escapeHtml(s.id)}">ဖျက်မည်</button>
               </td>
             </tr>
           `).join('')}
@@ -1177,11 +1730,13 @@ function renderPOS(el) {
   function updateProductGridOnly() {
     const gridEl = document.getElementById('pos-prod-grid');
     if (!gridEl) return;
-    const term = qProd.trim().toLowerCase();
+    const rawTerm = qProd.trim().toLowerCase();
+    const normTerm = normalizeBarcode(qProd).toLowerCase();
     const items = store.state.inventory.filter((i) => {
       if (i.branchId !== store.activeBranch) return false;
       if (selectedCat !== 'ALL' && (i.category || '') !== selectedCat) return false;
-      return `${i.itemName} ${i.brandName} ${i.variant || ''} ${i.category || ''} ${i.unit}`.toLowerCase().includes(term);
+      const hay = `${i.itemName} ${i.brandName} ${i.variant || ''} ${i.category || ''} ${i.unit} ${i.barcode || ''}`.toLowerCase();
+      return !rawTerm || hay.includes(rawTerm) || hay.includes(normTerm);
     });
 
     gridEl.innerHTML = items.length === 0
@@ -1189,16 +1744,17 @@ function renderPOS(el) {
       : items.map((i) => {
         const isSplittable = i.unit.includes('ဖာ') || i.unit.includes('ဒါဇင်') || i.unit.includes('အစုံ') || i.unit.includes('တွဲ');
         return `
-          <div class="prod-item ${Number(i.qty) <= 3 ? 'low-stock' : ''}" data-add="${i.id}">
+          <div class="prod-item ${Number(i.qty) <= 3 ? 'low-stock' : ''}" data-add="${escapeHtml(i.id)}">
             <div>
-              <span class="prod-brand">${i.brandName}</span>
-              <div class="prod-name">${i.itemName}</div>
-              ${i.variant ? `<div class="prod-variant">🎨 ${i.variant}</div>` : ''}
-              <div class="prod-meta">${i.unit.split(' (')[0]} • ကျန်: <strong style="color:${Number(i.qty) <= 3 ? '#dc2626' : '#0f172a'};">${i.qty}</strong></div>
+              <span class="prod-brand">${escapeHtml(i.brandName)}</span>
+              <div class="prod-name">${escapeHtml(i.itemName)}</div>
+              ${i.variant ? `<div class="prod-variant">🎨 ${escapeHtml(i.variant)}</div>` : ''}
+              ${i.barcode ? `<div class="prod-code">▌ ${escapeHtml(i.barcode)}</div>` : ''}
+              <div class="prod-meta">${escapeHtml(i.unit.split(' (')[0])} • ကျန်: <strong style="color:${Number(i.qty) <= 3 ? '#dc2626' : '#0f172a'};">${i.qty}</strong></div>
             </div>
             <div style="display:flex; justify-content:space-between; align-items:center; margin-top:7px; padding-top:5px; border-top:1px dashed #e2e8f0; gap:4px;">
               <span class="prod-price">${formatKs(i.sellPrice)}</span>
-              ${isSplittable && Number(i.qty) > 0 ? `<button class="btn btn-xs btn-outline" data-split-pos="${i.id}">📦 ခွဲရောင်း</button>` : ''}
+              ${isSplittable && Number(i.qty) > 0 ? `<button class="btn btn-xs btn-outline" data-split-pos="${escapeHtml(i.id)}">📦 ခွဲရောင်း</button>` : ''}
             </div>
           </div>
         `;
@@ -1209,10 +1765,12 @@ function renderPOS(el) {
         if (e.target.dataset.splitPos) return;
         const it = store.state.inventory.find((x) => x.id === card.dataset.add);
         if (!it) return;
-        const ex = store.state.cart.find((x) => x.invId === it.id);
-        if (ex) ex.qty += 1;
-        else store.state.cart.push({ invId: it.id, itemName: it.itemName, brandName: it.brandName, variant: it.variant || '', unit: it.unit, costPrice: Number(it.costPrice), sellPrice: Number(it.sellPrice), qty: 1 });
-        updateCartPanelOnly();
+        if (priceCheckMode) {
+          openPriceCheckModal(it);
+          return;
+        }
+        addItemToCart(it);
+        playScanSound('ok');
       };
     });
 
@@ -1250,17 +1808,17 @@ function renderPOS(el) {
           ${store.state.cart.length > 0 ? `<button id="btn-clear-cart" class="btn btn-xs btn-outline" style="color:#dc2626;">✕ ရှင်းမည်</button>` : ''}
         </div>
       </div>
-      ${store.state.cart.length === 0 ? `<p style="color:#64748b; font-size:12px; padding:10px 0;">ဘယ်ဘက်မှ အိတ် / ဆက်စပ်ပစ္စည်း အကွက်လေးကို နှိပ်၍ ထည့်ပါ။</p>` : ''}
+      ${store.state.cart.length === 0 ? `<p style="color:#64748b; font-size:12px; padding:10px 0;">ဘယ်ဘက်မှ အိတ် / ဆက်စပ်ပစ္စည်းကို နှိပ်၍ (သို့မဟုတ် <strong>📷 Scan</strong> / အပြင် Scanner ဖြင့်) ထည့်ပါ။</p>` : ''}
       ${store.state.cart.map((c) => `
         <div class="cart-row">
           <div style="flex:1; min-width:0;">
-            <strong>${c.itemName}</strong> <span style="font-size:11px; color:#64748b;">(${c.brandName})</span><br/>
+            <strong>${escapeHtml(c.itemName)}</strong> <span style="font-size:11px; color:#64748b;">(${escapeHtml(c.brandName)}${c.variant ? ` - ${escapeHtml(c.variant)}` : ''})</span><br/>
             <span style="font-size:11px; color:#64748b;">${formatKs(c.sellPrice)} × ${c.qty} = <strong style="color:#0f172a;">${formatKs(c.sellPrice * c.qty)}</strong></span>
           </div>
           <div class="qty-ctrl">
-            <button class="qty-btn" data-m="${c.invId}">-</button>
-            <button class="qty-pill-num" data-edit-qty="${c.invId}">${c.qty}</button>
-            <button class="qty-btn" data-p="${c.invId}">+</button>
+            <button class="qty-btn" data-m="${escapeHtml(c.invId)}">-</button>
+            <button class="qty-pill-num" data-edit-qty="${escapeHtml(c.invId)}">${c.qty}</button>
+            <button class="qty-btn" data-p="${escapeHtml(c.invId)}">+</button>
           </div>
         </div>
       `).join('')}
@@ -1273,7 +1831,7 @@ function renderPOS(el) {
       </div>
       <div class="field" style="margin-top:8px;">
         <label>ဘောင်ချာမှတ်ချက် (ရှိလျှင်)</label>
-        <input id="p-note" placeholder="ဥပမာ - Dust Bag ထည့်ပြီး / လက်ဆောင်ထုပ်ပြီး / Warranty ၆ လ" />
+        <input id="p-note" placeholder="ဥပမာ - Dust Bag ထည့်ပြီး / လက်ဆောင်ထုပ်ပြီး / Warranty" />
       </div>
 
       <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:8px;">
@@ -1371,10 +1929,32 @@ function renderPOS(el) {
       }
       store.state.cart = [];
       store.save();
+      playScanSound('ok');
       openReceiptModal(saleObj);
     };
   }
 
+  window.__updateBagCart = updateCartPanelOnly;
+
+  // Barcode Toolbar Controls
+  document.getElementById('btn-pos-cam').onclick = () => {
+    openCameraScannerModal({
+      title: priceCheckMode ? '💰 ဈေးစစ်ရန် Barcode Scan ဖတ်ပါ' : '📷 အိတ် Barcode / REP-... လက်မှတ် Scan ဖတ်ပါ',
+      allowContinuous: !priceCheckMode,
+      toast,
+      onScan: (code, meta) => handleGlobalBarcodeScan(code, meta)
+    });
+  };
+  document.getElementById('btn-price-check').onclick = () => {
+    priceCheckMode = !priceCheckMode;
+    toast(priceCheckMode ? '💰 ဈေးစစ် Mode ဖွင့်ပြီးပါပြီ — Scan ဖတ်လျှင် ဈေးနှုန်းသာ ပြပါမည်' : '👜 ပုံမှန် အရောင်း Mode ပြန်ပြောင်းပြီးပါပြီ');
+    renderPOS(el);
+  };
+  document.getElementById('btn-scan-test').onclick = () => {
+    openScannerTestModal({ toast, onPrefsChanged: () => renderPOS(el) });
+  };
+
+  // Search box (Zero Keyboard Bug — never re-renders #q-prod)
   document.getElementById('q-prod').addEventListener('input', (e) => {
     qProd = e.target.value;
     updateProductGridOnly();
@@ -1419,39 +1999,54 @@ function renderPOS(el) {
 }
 
 // ============================================================================
-// Tab 2: Bag Inventory, 46-Item 1-Click Preset, Pack/Set Split & Purchases
+// Tab 2: Bag Inventory, Barcode Input/Gen, Hang-Tag Label Print & Purchases
 // ============================================================================
 function renderInv(el) {
   const isOwnerMode = uiRoleMode === 'owner';
   const bId = store.activeBranch === 'all_shops' ? (store.getBranches()[0]?.branchId || 'shop_1') : store.activeBranch;
-  const list = store.state.inventory.filter((i) => store.activeBranch === 'all_shops' ? true : i.branchId === store.activeBranch);
+  const allBranchItems = store.state.inventory.filter((i) => store.activeBranch === 'all_shops' ? true : i.branchId === store.activeBranch);
+  const missingBcCount = allBranchItems.filter((i) => !normalizeBarcode(i.barcode)).length;
   const purList = store.state.purchases.filter((p) => store.activeBranch === 'all_shops' ? true : p.branchId === store.activeBranch);
 
   el.innerHTML = `
     <div class="card">
       <div class="card-title">
-        <span>👜 အိတ် / ဆက်စပ်ပစ္စည်း အသစ်ထည့်ရန် (${store.getBranchName(bId)})</span>
-        <button id="btn-bulk-preset" class="btn btn-gold btn-sm">⚡ ပြည်တွင်း/နိုင်ငံခြား အိတ်မျိုးစုံနှင့် အသေးစားပစ္စည်းအစုံ (၄၆ မျိုး) ၁-ချက်နှိပ်ထည့်မည်</button>
+        <span>👜 အိတ် / ဆက်စပ်ပစ္စည်း အသစ်ထည့်ရန် (${escapeHtml(store.getBranchName(bId))})</span>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button id="btn-bulk-preset" class="btn btn-gold btn-sm">⚡ ပြည်တွင်း/နိုင်ငံခြား အိတ်မျိုးစုံနှင့် အသေးစားပစ္စည်းအစုံ (၄၆ မျိုး) ၁-ချက်နှိပ်ထည့်မည်</button>
+          <button id="btn-print-all-labels" class="btn btn-blue btn-sm">🏷️ စတစ်ကာထုတ်မည်</button>
+        </div>
       </div>
+
       <div class="form-grid">
+        <div class="field" style="grid-column: 1 / -1;">
+          <label>Barcode (Scanner ဖြင့် ဖတ်ပါ / ကုဒ်ထုတ်ပါ / မထည့်လည်းရပါ)</label>
+          <div class="input-with-btn">
+            <input id="i-barcode" type="text" data-barcode-input="1" placeholder="ဥပမာ - 2010000000014 သို့မဟုတ် Scanner ဖြင့် တစ်ချက်ဖတ်ပါ" />
+            <button type="button" id="btn-inv-cam" class="btn btn-xs btn-primary">📷 Scan</button>
+            <button type="button" id="btn-gen-bc" class="btn btn-xs btn-gold">⚡ ကုဒ်ထုတ်</button>
+          </div>
+          <div id="bc-match-hint" style="font-size:11px; color:#701a75; margin-top:3px;"></div>
+        </div>
+
         <div class="field">
           <label>ကုန်ပစ္စည်းအုပ်စု (Category)</label>
-          <select id="i-cat">${BAG_CATEGORIES.map((c) => `<option value="${c}">${c}</option>`).join('')}</select>
+          <select id="i-cat">${BAG_CATEGORIES.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}</select>
         </div>
         <div class="field">
-          <label>အိတ် / ပစ္စည်း အမည် (စိတ်ကြိုက်ရိုက်ထည့်ပါ)</label>
-          <input id="i-name" placeholder="ဥပမာ - Ladies Handbag, Luggage 24&quot;, ရှမ်းလွယ်အိတ်, ဇစ်..." />
+          <label>အိတ် / ပစ္စည်း အမည် *</label>
+          <input id="i-name" placeholder="ဥပမာ - Ladies Handbag, Luggage 24&quot;, ရှမ်းလွယ်အိတ်..." />
         </div>
         <div class="field">
-          <label>တံဆိပ် (ရွေးရန် သို့မဟုတ် အသစ်ရိုက်ထည့်ရန်)</label>
-          <input id="i-brand" list="bag-brand-list" placeholder="Charles & Keith / Coach / Samsonite / ပြည်တွင်းချုပ်..." />
-          <datalist id="bag-brand-list">${store.state.customBrands.map((b) => `<option value="${b}">`).join('')}</datalist>
+          <label>တံဆိပ် (ရွေးရန်/အသစ်ရိုက်)</label>
+          <input id="i-brand" list="bag-brand-list" placeholder="Charles &amp; Keith / Coach / Samsonite..." />
+          <datalist id="bag-brand-list">${store.state.customBrands.map((b) => `<option value="${escapeHtml(b)}">`).join('')}</datalist>
         </div>
         <div class="field">
           <label>အရောင် / ဆိုဒ် (Color / Size)</label>
-          <input id="i-var" placeholder="ဥပမာ - Black / Medium သို့မဟုတ် 24&quot;" />
+          <input id="i-var" placeholder="ဥပမာ - Black / Medium သို့ 24&quot;" />
         </div>
-        <div class="field"><label>ယူနစ် (အကြီးဆုံးမှ အသေးဆုံးအထိ)</label><select id="i-unit">${BAG_UNITS.map((u) => `<option value="${u}">${u}</option>`).join('')}</select></div>
+        <div class="field"><label>ယူနစ် (အကြီးဆုံးမှ အသေးဆုံး)</label><select id="i-unit">${BAG_UNITS.map((u) => `<option value="${escapeHtml(u)}">${escapeHtml(u)}</option>`).join('')}</select></div>
         <div class="field"><label>အရင်းဈေး (Cost Ks)</label><input id="i-cost" type="number" placeholder="25000" /></div>
         <div class="field"><label>ရောင်းဈေး (Sell Ks)</label><input id="i-sell" type="number" placeholder="35000" /></div>
         <div class="field"><label>အဝင် / လက်ကျန် အရေအတွက်</label><input id="i-qty" type="number" value="15" /></div>
@@ -1461,51 +2056,41 @@ function renderInv(el) {
 
     <div class="card">
       <div class="card-title">
-        <span>📋 လက်ကျန် အိတ်နှင့် ဆက်စပ်ပစ္စည်းစာရင်း (${list.length} မျိုး)</span>
-        ${list.length > 0 ? `<button id="i-clear-all" class="btn btn-xs btn-danger">🗑️ စာရင်းအားလုံးဖျက်မည်</button>` : ''}
+        <span>📋 လက်ကျန် အိတ်နှင့် ဆက်စပ်ပစ္စည်းစာရင်း (${allBranchItems.length} မျိုး)</span>
+        <div style="display:flex; gap:5px; flex-wrap:wrap;">
+          <button class="btn btn-xs ${invFilterMode === 'ALL' ? 'btn-primary' : 'btn-outline'}" data-invf="ALL">အားလုံး</button>
+          <button class="btn btn-xs ${invFilterMode === 'LOW' ? 'btn-danger' : 'btn-outline'}" data-invf="LOW">လက်ကျန်နည်း (≤3)</button>
+          <button class="btn btn-xs ${invFilterMode === 'NOBC' ? 'btn-gold' : 'btn-outline'}" data-invf="NOBC">Barcode မပါ (${missingBcCount})</button>
+          ${missingBcCount > 0 ? `<button id="btn-gen-missing-bc" class="btn btn-xs btn-blue">⚡ ကုဒ်မပါသည်များ ကုဒ်ထုတ်</button>` : ''}
+          ${allBranchItems.length > 0 ? `<button id="i-clear-all" class="btn btn-xs btn-danger">🗑️ အားလုံးဖျက်</button>` : ''}
+        </div>
+      </div>
+      <div class="field" style="margin-bottom:9px;">
+        <input id="inv-search" type="text" data-scan-search="1" autocomplete="off" placeholder="🔍 စာရင်းရှာရန် (အမည် / တံဆိပ် / အရောင် / Barcode)..." value="${escapeHtml(qInv)}" />
       </div>
       <div class="table-wrap"><table>
-        <thead><tr><th>ဆိုင်</th><th>အုပ်စု</th><th>အိတ် / ပစ္စည်းအမည်</th><th>တံဆိပ်</th><th>အရောင်/ဆိုဒ်</th><th>ယူနစ်</th>${isOwnerMode ? `<th class="num">အရင်း</th>` : ''}<th class="num">ရောင်းဈေး</th><th class="num">လက်ကျန်</th><th>လုပ်ဆောင်ချက်</th></tr></thead>
-        <tbody>
-          ${list.map((i) => {
-            const isSplittable = i.unit.includes('ဖာ') || i.unit.includes('ဒါဇင်') || i.unit.includes('အစုံ') || i.unit.includes('တွဲ');
-            return `<tr>
-              <td>${store.getBranchName(i.branchId)}</td>
-              <td>${i.category || ''}</td>
-              <td><strong>${i.itemName}</strong></td>
-              <td><span class="prod-brand">${i.brandName}</span></td>
-              <td>${i.variant || '-'}</td>
-              <td>${i.unit.split(' (')[0]}</td>
-              ${isOwnerMode ? `<td class="num">${formatKs(i.costPrice)}</td>` : ''}
-              <td class="num"><strong>${formatKs(i.sellPrice)}</strong></td>
-              <td class="num"><strong style="color:${Number(i.qty) <= 3 ? '#dc2626' : '#701a75'};">${i.qty}</strong></td>
-              <td style="display:flex; gap:5px;">
-                ${isSplittable && Number(i.qty) > 0 ? `<button class="btn btn-xs btn-gold" data-split-inv="${i.id}">📦 ခွဲရောင်း</button>` : ''}
-                <button class="btn btn-xs btn-outline" data-edit-inv="${i.id}">ပြင်မည်</button>
-                <button class="btn btn-xs btn-danger" data-del-inv="${i.id}">ဖျက်မည်</button>
-              </td>
-            </tr>`;
-          }).join('')}
-        </tbody>
+        <thead><tr><th>ဆိုင်</th><th>Barcode</th><th>အိတ် / ပစ္စည်းအမည်</th><th>တံဆိပ်</th><th>အရောင်/ဆိုဒ်</th><th>ယူနစ်</th>${isOwnerMode ? `<th class="num">အရင်း</th>` : ''}<th class="num">ရောင်းဈေး</th><th class="num">လက်ကျန်</th><th>လုပ်ဆောင်ချက်</th></tr></thead>
+        <tbody id="inv-table-body"></tbody>
       </table></div>
     </div>
 
     <div class="card">
       <div class="card-title">📥 အဝင်စာရင်း မှတ်တမ်းများ (ပြင်/ဖျက်ရန် Owner Password လိုသည်)</div>
       <div class="table-wrap"><table>
-        <thead><tr><th>ရက်စွဲ</th><th>ဆိုင်</th><th>အိတ် / ပစ္စည်းအမည်</th><th>တံဆိပ်</th><th>ယူနစ်</th><th class="num">အရေအတွက်</th>${isOwnerMode ? `<th class="num">အရင်းတန်ဖိုး</th>` : ''}<th>လုပ်ဆောင်ချက်</th></tr></thead>
+        <thead><tr><th>ရက်စွဲ</th><th>ဆိုင်</th><th>Barcode</th><th>အိတ် / ပစ္စည်းအမည်</th><th>တံဆိပ်</th><th>ယူနစ်</th><th class="num">အရေအတွက်</th>${isOwnerMode ? `<th class="num">အရင်းတန်ဖိုး</th>` : ''}<th>လုပ်ဆောင်ချက်</th></tr></thead>
         <tbody>
-          ${purList.map((p) => `<tr>
-            <td>${p.date}</td>
-            <td>${store.getBranchName(p.branchId)}</td>
-            <td><strong>${p.itemName}</strong></td>
-            <td>${p.brandName}</td>
-            <td>${p.unit.split(' (')[0]}</td>
+          ${purList.slice(0, 60).map((p) => `<tr>
+            <td>${escapeHtml(p.date)}</td>
+            <td>${escapeHtml(store.getBranchName(p.branchId))}</td>
+            <td><code>${escapeHtml(p.barcode || '-')}</code></td>
+            <td><strong>${escapeHtml(p.itemName)}</strong></td>
+            <td>${escapeHtml(p.brandName)}</td>
+            <td>${escapeHtml(p.unit.split(' (')[0])}</td>
             <td class="num"><strong>${p.qty}</strong></td>
             ${isOwnerMode ? `<td class="num">${formatKs(p.totalCost)}</td>` : ''}
             <td style="display:flex; gap:5px;">
-              <button class="btn btn-xs btn-outline" data-edit-pur="${p.id}">ပြင်မည်</button>
-              <button class="btn btn-xs btn-danger" data-del-pur="${p.id}">ဖျက်မည်</button>
+              <button class="btn btn-xs btn-outline" data-edit-pur="${escapeHtml(p.id)}">ပြင်မည်</button>
+              <button class="btn btn-xs btn-danger" data-del-pur="${escapeHtml(p.id)}">ဖျက်မည်</button>
             </td>
           </tr>`).join('')}
         </tbody>
@@ -1513,14 +2098,208 @@ function renderInv(el) {
     </div>
   `;
 
-  document.getElementById('btn-bulk-preset').onclick = () => {
-    for (let i = 0; i < FULL_BAG_PRESET.length; i++) {
-      store.put('inventory', `${store.tenantId}_${bId}_bagpreset_${i}`, { branchId: bId, ...FULL_BAG_PRESET[i] });
+  function updateInvTableOnly() {
+    const tb = document.getElementById('inv-table-body');
+    if (!tb) return;
+    const raw = qInv.trim().toLowerCase();
+    const norm = normalizeBarcode(qInv).toLowerCase();
+    const rows = allBranchItems.filter((i) => {
+      if (invFilterMode === 'LOW' && Number(i.qty) > 3) return false;
+      if (invFilterMode === 'NOBC' && normalizeBarcode(i.barcode)) return false;
+      if (!raw) return true;
+      const hay = `${i.itemName} ${i.brandName} ${i.variant || ''} ${i.category || ''} ${i.unit} ${i.barcode || ''}`.toLowerCase();
+      return hay.includes(raw) || hay.includes(norm);
+    });
+
+    tb.innerHTML = rows.length === 0
+      ? `<tr><td colspan="${isOwnerMode ? 10 : 9}" style="color:#64748b; text-align:center;">ရှာဖွေသော အိတ်/ပစ္စည်း မတွေ့ပါ</td></tr>`
+      : rows.map((i) => {
+        const isSplittable = i.unit.includes('ဖာ') || i.unit.includes('ဒါဇင်') || i.unit.includes('အစုံ') || i.unit.includes('တွဲ');
+        return `<tr>
+          <td>${escapeHtml(store.getBranchName(i.branchId))}</td>
+          <td><code style="font-size:11px;">${escapeHtml(i.barcode || '-')}</code></td>
+          <td><strong>${escapeHtml(i.itemName)}</strong></td>
+          <td><span class="prod-brand">${escapeHtml(i.brandName)}</span></td>
+          <td>${escapeHtml(i.variant || '-')}</td>
+          <td>${escapeHtml(i.unit.split(' (')[0])}</td>
+          ${isOwnerMode ? `<td class="num">${formatKs(i.costPrice)}</td>` : ''}
+          <td class="num"><strong>${formatKs(i.sellPrice)}</strong></td>
+          <td class="num"><strong style="color:${Number(i.qty) <= 3 ? '#dc2626' : '#701a75'};">${i.qty}</strong></td>
+          <td style="display:flex; gap:4px;">
+            ${i.barcode ? `<button class="btn btn-xs btn-blue" data-lbl-inv="${escapeHtml(i.id)}" title="Hang-Tag စတစ်ကာထုတ်ရန်">🏷️</button>` : ''}
+            ${isSplittable && Number(i.qty) > 0 ? `<button class="btn btn-xs btn-gold" data-split-inv="${escapeHtml(i.id)}">📦 ခွဲရောင်း</button>` : ''}
+            <button class="btn btn-xs btn-outline" data-edit-inv="${escapeHtml(i.id)}">ပြင်မည်</button>
+            <button class="btn btn-xs btn-danger" data-del-inv="${escapeHtml(i.id)}">ဖျက်မည်</button>
+          </td>
+        </tr>`;
+      }).join('');
+
+    tb.querySelectorAll('[data-lbl-inv]').forEach((btn) => btn.onclick = () => {
+      const it = store.state.inventory.find((x) => x.id === btn.dataset.lblInv);
+      if (it) openLabelPrintModal({ items: [it], businessName: store.profile?.tenant?.businessName || 'Simple Bag POS', toast });
+    });
+
+    tb.querySelectorAll('[data-split-inv]').forEach((btn) => btn.onclick = () => {
+      const it = store.state.inventory.find((x) => x.id === btn.dataset.splitInv);
+      if (it) openPackSplitModal(it);
+    });
+
+    tb.querySelectorAll('[data-edit-inv]').forEach((btn) => btn.onclick = () => {
+      const it = store.state.inventory.find((x) => x.id === btn.dataset.editInv);
+      if (!it) return;
+      requireOwnerPassword(`(${it.itemName}) ပြင်ဆင်ခြင်း`, () => openEditItemModal(it));
+    });
+
+    tb.querySelectorAll('[data-del-inv]').forEach((btn) => btn.onclick = () => {
+      const it = store.state.inventory.find((x) => x.id === btn.dataset.delInv);
+      if (!it) return;
+      requireOwnerPassword(`(${it.itemName}) ဖျက်သိမ်းခြင်း`, () => {
+        store.remove('inventory', it.id);
+        toast('ဖျက်ပြီးပါပြီ');
+      });
+    });
+  }
+
+  function openEditItemModal(it) {
+    const modal = document.createElement('div');
+    modal.className = 'modal-backdrop';
+    modal.innerHTML = `
+      <div class="modal-box">
+        <div class="card-title">
+          <span>✏️ အိတ် / ပစ္စည်း ပြင်ဆင်ရန်</span>
+          <button id="ei-close" class="btn btn-xs btn-outline">✕ ပိတ်မည်</button>
+        </div>
+        <div class="form-grid" style="margin-bottom:10px;">
+          <div class="field" style="grid-column:1 / -1;">
+            <label>Barcode</label>
+            <div class="input-with-btn">
+              <input id="ei-bc" type="text" data-barcode-input="1" value="${escapeHtml(it.barcode || '')}" placeholder="Barcode ဖတ်ရန်/ရိုက်ရန်" />
+              <button type="button" id="ei-gen" class="btn btn-xs btn-gold">⚡ ကုဒ်ထုတ်</button>
+            </div>
+          </div>
+          <div class="field"><label>အမည်</label><input id="ei-name" value="${escapeHtml(it.itemName)}" /></div>
+          <div class="field"><label>တံဆိပ်</label><input id="ei-brand" value="${escapeHtml(it.brandName)}" /></div>
+          <div class="field"><label>အရောင် / ဆိုဒ်</label><input id="ei-var" value="${escapeHtml(it.variant || '')}" /></div>
+          <div class="field"><label>အရင်းဈေး (Ks)</label><input id="ei-cost" type="number" value="${it.costPrice}" /></div>
+          <div class="field"><label>ရောင်းဈေး (Ks)</label><input id="ei-sell" type="number" value="${it.sellPrice}" /></div>
+          <div class="field"><label>လက်ကျန်</label><input id="ei-qty" type="number" value="${it.qty}" /></div>
+        </div>
+        <button id="ei-save" class="btn btn-primary btn-block">✅ ပြင်ဆင်ချက် သိမ်းမည်</button>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    modal.querySelector('#ei-close').onclick = () => modal.remove();
+    modal.querySelector('#ei-gen').onclick = () => {
+      modal.querySelector('#ei-bc').value = generateInternalBarcode(store.state.inventory);
+    };
+    modal.querySelector('#ei-save').onclick = () => {
+      const bc = normalizeBarcode(modal.querySelector('#ei-bc').value);
+      const dup = bc ? findItemByBarcode(store.state.inventory.filter((x) => x.id !== it.id), it.branchId, bc) : null;
+      if (dup) {
+        playScanSound('error');
+        return toast(`⚠️ ဤ Barcode သည် "${dup.itemName}" တွင် သုံးထားပြီးဖြစ်ပါသည်`);
+      }
+      store.put('inventory', it.id, {
+        ...it,
+        barcode: bc,
+        itemName: modal.querySelector('#ei-name').value.trim() || it.itemName,
+        brandName: modal.querySelector('#ei-brand').value.trim() || it.brandName,
+        variant: modal.querySelector('#ei-var').value.trim(),
+        costPrice: Number(modal.querySelector('#ei-cost').value || 0),
+        sellPrice: Number(modal.querySelector('#ei-sell').value || 0),
+        qty: Number(modal.querySelector('#ei-qty').value || 0)
+      });
+      modal.remove();
+      toast('✅ ပြင်ဆင်သိမ်းဆည်းပြီးပါပြီ');
+    };
+  }
+
+  // Barcode input UX
+  const bcInp = document.getElementById('i-barcode');
+  const bcHint = document.getElementById('bc-match-hint');
+  const checkBcHint = () => {
+    const clean = normalizeBarcode(bcInp.value);
+    if (!clean) { bcHint.textContent = ''; return; }
+    const fmt = detectBarcodeFormat(clean);
+    const match = findItemByBarcode(store.state.inventory, bId, clean);
+    if (match) {
+      bcHint.style.color = '#d97706';
+      bcHint.innerHTML = `⚠️ ရှိပြီးသား: <strong>${escapeHtml(match.itemName)}</strong> (ကျန်: ${match.qty}) — သိမ်းလိုက်လျှင် အရေအတွက် ပေါင်းထည့်မည်`;
+    } else {
+      bcHint.style.color = '#701a75';
+      bcHint.textContent = `✅ Barcode အသစ် (${fmt.format})`;
     }
-    toast('ပြည်တွင်း/နိုင်ငံခြား အိတ်မျိုးစုံနှင့် အသေးစားပစ္စည်းအစုံ (၄၆ မျိုး) ထည့်သွင်းပြီးပါပြီ');
+  };
+  bcInp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      bcInp.value = normalizeBarcode(bcInp.value);
+      playScanSound('ok');
+      checkBcHint();
+      const match = findItemByBarcode(store.state.inventory, bId, bcInp.value);
+      if (match) openQuickStockInModal(match);
+      else document.getElementById('i-name').focus();
+    }
+  });
+  bcInp.addEventListener('input', checkBcHint);
+
+  document.getElementById('btn-inv-cam').onclick = () => {
+    openCameraScannerModal({
+      title: '📷 အိတ်အဝင်စာရင်း Barcode Scan ဖတ်ရန်',
+      allowContinuous: false,
+      toast,
+      onScan: (code) => {
+        handleInventoryBarcodeScan(code);
+        checkBcHint();
+      }
+    });
+  };
+  document.getElementById('btn-gen-bc').onclick = () => {
+    bcInp.value = generateInternalBarcode(store.state.inventory);
+    playScanSound('ok');
+    checkBcHint();
+    toast(`⚡ ကိုယ်ပိုင် Barcode ထုတ်ပြီး: ${bcInp.value}`);
+  };
+  document.getElementById('btn-print-all-labels').onclick = () => {
+    openLabelPrintModal({
+      items: allBranchItems.filter((i) => normalizeBarcode(i.barcode)),
+      businessName: store.profile?.tenant?.businessName || 'Simple Bag POS',
+      toast
+    });
+  };
+
+  if (document.getElementById('btn-gen-missing-bc')) {
+    document.getElementById('btn-gen-missing-bc').onclick = () => {
+      const missingItems = allBranchItems.filter((i) => !normalizeBarcode(i.barcode));
+      if (missingItems.length === 0) return;
+      const pool = [...store.state.inventory];
+      missingItems.forEach((it) => {
+        const code = generateInternalBarcode(pool);
+        pool.push({ barcode: code });
+        store.put('inventory', it.id, { ...it, barcode: code });
+      });
+      toast(`⚡ Barcode မပါသော ${missingItems.length} မျိုးအတွက် ကုဒ်ထုတ်ပေးပြီးပါပြီ`);
+    };
+  }
+
+  document.getElementById('btn-bulk-preset').onclick = () => {
+    let added = 0;
+    for (let i = 0; i < FULL_BAG_PRESET.length; i++) {
+      const id = `${store.tenantId}_${bId}_bagpreset_${i}`;
+      const existing = store.state.inventory.find((x) => x.id === id);
+      if (existing) {
+        // Keep user-edited barcode, variant, price & qty intact
+        store.put('inventory', id, { ...existing, barcode: existing.barcode || FULL_BAG_PRESET[i].barcode });
+      } else {
+        store.put('inventory', id, { branchId: bId, ...FULL_BAG_PRESET[i] });
+        added += 1;
+      }
+    }
+    toast(`ပြည်တွင်း/နိုင်ငံခြား အိတ်မျိုးစုံ (${added > 0 ? `${added} မျိုးအသစ်` : '၄၆ မျိုး'} Barcode နှင့်တကွ) ထည့်ပြီးပါပြီ`);
   };
 
   document.getElementById('i-add').onclick = () => {
+    const bc = normalizeBarcode(bcInp.value);
     const cat = document.getElementById('i-cat').value;
     const rn = document.getElementById('i-name').value.trim();
     const bn = document.getElementById('i-brand').value.trim() || 'ရိုးရိုးတံဆိပ်';
@@ -1529,59 +2308,59 @@ function renderInv(el) {
     const cost = Number(document.getElementById('i-cost').value || 0);
     const sell = Number(document.getElementById('i-sell').value || 0);
     const qty = Number(document.getElementById('i-qty').value || 0);
+
+    const matchByBc = bc ? findItemByBarcode(store.state.inventory, bId, bc) : null;
+    if (matchByBc && !rn) {
+      openQuickStockInModal(matchByBc);
+      return;
+    }
     if (!rn) return toast('အိတ် သို့မဟုတ် ပစ္စည်းအမည် ထည့်ပါ');
+
+    if (matchByBc && matchByBc.itemName !== rn) {
+      playScanSound('error');
+      return toast(`⚠️ Barcode (${bc}) သည် "${matchByBc.itemName}" တွင် သုံးထားပြီးဖြစ်ပါသည်`);
+    }
 
     if (!store.state.customBrands.includes(bn)) store.state.customBrands.unshift(bn);
 
-    const existing = store.state.inventory.find((x) => x.branchId === bId && x.itemName === rn && x.brandName === bn && (x.variant || '') === variant && x.unit === unit);
+    const existing = matchByBc || store.state.inventory.find((x) => x.branchId === bId && x.itemName === rn && x.brandName === bn && (x.variant || '') === variant && x.unit === unit);
     if (existing) {
-      store.put('inventory', existing.id, { ...existing, category: cat, costPrice: cost || existing.costPrice, sellPrice: sell || existing.sellPrice, qty: Number(existing.qty || 0) + qty });
+      store.put('inventory', existing.id, {
+        ...existing,
+        barcode: bc || existing.barcode || '',
+        category: cat,
+        variant: variant || existing.variant || '',
+        costPrice: cost || existing.costPrice,
+        sellPrice: sell || existing.sellPrice,
+        qty: Number(existing.qty || 0) + qty
+      });
     } else {
-      store.put('inventory', uid('prod'), { branchId: bId, category: cat, itemName: rn, brandName: bn, variant, unit, costPrice: cost, sellPrice: sell, qty });
+      store.put('inventory', uid('prod'), { branchId: bId, barcode: bc, category: cat, itemName: rn, brandName: bn, variant, unit, costPrice: cost, sellPrice: sell, qty });
     }
     if (qty > 0) {
-      store.put('purchases', uid('pur'), { branchId: bId, date: todayISO(), itemName: rn, brandName: bn, unit, qty, costPrice: cost, totalCost: qty * cost });
+      store.put('purchases', uid('pur'), { branchId: bId, barcode: bc, date: todayISO(), itemName: rn, brandName: bn, unit, qty, costPrice: cost, totalCost: qty * cost });
     }
     toast('အိတ်စာရင်းနှင့် အဝင်စာရင်း သိမ်းပြီးပါပြီ');
   };
 
-  el.querySelectorAll('[data-split-inv]').forEach((btn) => btn.onclick = () => {
-    const it = store.state.inventory.find((x) => x.id === btn.dataset.splitInv);
-    if (it) openPackSplitModal(it);
-  });
-
-  el.querySelectorAll('[data-edit-inv]').forEach((btn) => btn.onclick = () => {
-    const it = store.state.inventory.find((x) => x.id === btn.dataset.editInv);
-    if (!it) return;
-    requireOwnerPassword(`(${it.itemName}) ပြင်ဆင်ခြင်း`, () => {
-      const newSell = prompt(`ရောင်းဈေး အသစ် (${it.itemName}):`, it.sellPrice);
-      if (newSell === null) return;
-      const newCost = prompt(`အရင်းဈေး အသစ် (${it.itemName}):`, it.costPrice);
-      if (newCost === null) return;
-      const newQty = prompt(`လက်ကျန်အရေအတွက် အသစ် (${it.itemName}):`, it.qty);
-      if (newQty === null) return;
-      store.put('inventory', it.id, { ...it, sellPrice: Number(newSell), costPrice: Number(newCost), qty: Number(newQty) });
-      toast('စာရင်း ပြင်ဆင်ပြီးပါပြီ');
-    });
-  });
-
-  el.querySelectorAll('[data-del-inv]').forEach((btn) => btn.onclick = () => {
-    const it = store.state.inventory.find((x) => x.id === btn.dataset.delInv);
-    if (!it) return;
-    requireOwnerPassword(`(${it.itemName}) ဖျက်သိမ်းခြင်း`, () => {
-      store.remove('inventory', it.id);
-      toast('ဖျက်ပြီးပါပြီ');
-    });
-  });
-
   if (document.getElementById('i-clear-all')) {
     document.getElementById('i-clear-all').onclick = () => {
       requireOwnerPassword('လက်ကျန်အိတ်စာရင်းအားလုံး ဖျက်သိမ်းခြင်း', () => {
-        for (const item of [...list]) store.remove('inventory', item.id);
+        for (const item of [...allBranchItems]) store.remove('inventory', item.id);
         toast('စာရင်းအားလုံး ဖျက်ပြီးပါပြီ');
       });
     };
   }
+
+  el.querySelectorAll('[data-invf]').forEach((btn) => btn.onclick = () => {
+    invFilterMode = btn.dataset.invf;
+    renderInv(el);
+  });
+
+  document.getElementById('inv-search').addEventListener('input', (e) => {
+    qInv = e.target.value;
+    updateInvTableOnly();
+  });
 
   el.querySelectorAll('[data-edit-pur]').forEach((btn) => btn.onclick = () => {
     const p = store.state.purchases.find((x) => x.id === btn.dataset.editPur);
@@ -1608,54 +2387,119 @@ function renderInv(el) {
       toast('အဝင်စာရင်း ဖျက်ပြီး လက်ကျန်နုတ်ပြီးပါပြီ');
     });
   });
+
+  updateInvTableOnly();
 }
 
 // ============================================================================
-// Tab 3: Bag Repair & Custom Order Tracker (ဇစ်လဲ/ကြိုးပြင် နှင့် အော်ဒါမှတ်တမ်း)
+// Tab 3: Bag Repair & Custom Order Tracker (REP-... Barcode Tickets)
 // ============================================================================
 function renderRepairs(el) {
   const bId = store.activeBranch === 'all_shops' ? (store.getBranches()[0]?.branchId || 'shop_1') : store.activeBranch;
-  const repList = store.state.repairs.filter((r) => store.activeBranch === 'all_shops' ? true : r.branchId === store.activeBranch);
+  const repList = (store.state.repairs || []).filter((r) => store.activeBranch === 'all_shops' ? true : r.branchId === store.activeBranch);
 
   el.innerHTML = `
     <div class="card">
-      <div class="card-title">🧵 အိတ်ပြင်ဆင်မှု (ဇစ်လဲ/ကြိုးချုပ်) နှင့် အော်ဒါမှတ်တမ်းသွင်းရန် (${store.getBranchName(bId)})</div>
+      <div class="card-title">
+        <span>🧵 အိတ်ပြင်ဆင်မှု (ဇစ်လဲ/ကြိုးချုပ်) &amp; အော်ဒါမှတ်တမ်း (${escapeHtml(store.getBranchName(bId))})</span>
+        <button id="btn-rep-cam" class="btn btn-xs btn-primary">📷 REP-... Scan ရှာရန်</button>
+      </div>
       <p style="font-size:12px; color:#64748b; margin-bottom:10px;">
-        ဖောက်သည်လာအပ်သော ဇစ်လဲ/ကြိုးပြင် အိတ်များ (သို့မဟုတ်) လက်ဆောင်/အော်ဒါမှာယူသော အိတ်များကို စရန်ငွေနှင့်တကွ မှတ်တမ်းတင်နိုင်ပါသည်။
+        မှတ်တမ်းသိမ်းသည်နှင့် <strong>REP-...</strong> Barcode လက်မှတ် အလိုအလျောက် ထုတ်ပေးပါမည်။ ဖောက်သည်အိတ်လာရွေးချိန် POS စာမျက်နှာမှ ထိုလက်မှတ်ကို Scan ဖတ်၍ ကျန်ငွေတန်းရှင်းနိုင်ပါသည်။
       </p>
       <div class="form-grid">
-        <div class="field"><label>ဖောက်သည်အမည် &amp; ဖုန်း</label><input id="rp-cust" placeholder="ဥပမာ - မသီတာ (09-xxxxxxx)" /></div>
-        <div class="field"><label>အိတ်အမျိုးအစား &amp; ပြင်ဆင်/မှာယူမှု</label><input id="rp-desc" placeholder="ဥပမာ - Luggage 24&quot; ဇစ်လဲခြင်း / ရှမ်းအိတ် ၁၀ လုံးအော်ဒါ" /></div>
-        <div class="field"><label>စုစုပေါင်း ကျသင့်ငွေ (Ks)</label><input id="rp-total" type="number" placeholder="15000" /></div>
+        <div class="field"><label>ဖောက်သည်အမည် &amp; ဖုန်း *</label><input id="rp-cust" placeholder="ဥပမာ - မသီတာ (09-xxxxxxx)" /></div>
+        <div class="field"><label>အိတ်အမျိုးအစား &amp; ပြင်ဆင်/မှာယူမှု *</label><input id="rp-desc" placeholder="ဥပမာ - Luggage 24&quot; ဇစ်လဲခြင်း / ရှမ်းအိတ် ၁၀ လုံး" /></div>
+        <div class="field"><label>စုစုပေါင်း ကျသင့်ငွေ (Ks) *</label><input id="rp-total" type="number" placeholder="15000" /></div>
         <div class="field"><label>ပေးပြီး စရန်ငွေ (Deposit Ks)</label><input id="rp-dep" type="number" value="0" /></div>
       </div>
-      <button id="rp-add" class="btn btn-primary" style="margin-top:10px;">📝 ပြင်ဆင်/အော်ဒါ မှတ်တမ်းသွင်းမည်</button>
+      <button id="rp-add" class="btn btn-primary" style="margin-top:10px;">📝 ပြင်ဆင်/အော်ဒါ သိမ်း &amp; လက်မှတ်ထုတ်မည်</button>
     </div>
 
     <div class="card">
       <div class="card-title">📋 အိတ်ပြင်ဆင်မှုနှင့် အော်ဒါစာရင်း (${repList.length})</div>
+      <div class="field" style="margin-bottom:9px;">
+        <input id="rep-search" type="text" data-scan-search="1" autocomplete="off" placeholder="🔍 ဖောက်သည်အမည်၊ ဖုန်း၊ REP-... ကုဒ်ဖြင့် ရှာရန်..." value="${escapeHtml(qRep)}" />
+      </div>
       <div class="table-wrap"><table>
-        <thead><tr><th>ရက်စွဲ</th><th>ဖောက်သည်</th><th>အကြောင်းအရာ</th><th class="num">ကျသင့်ငွေ</th><th class="num">စရန်</th><th class="num">ကျန်ငွေ</th><th>အခြေအနေ &amp; ဘောင်ချာ</th></tr></thead>
-        <tbody>
-          ${repList.map((r) => {
-            const bal = Math.max(0, Number(r.totalFee || 0) - Number(r.deposit || 0));
-            return `<tr>
-              <td>${r.date}</td>
-              <td><strong>${r.customerName}</strong></td>
-              <td>${r.description}</td>
-              <td class="num">${formatKs(r.totalFee)}</td>
-              <td class="num">${formatKs(r.deposit)}</td>
-              <td class="num" style="color:${bal > 0 ? '#dc2626' : '#15803d'};"><strong>${formatKs(bal)}</strong></td>
-              <td style="display:flex; gap:5px;">
-                ${r.status !== 'done' ? `<button class="btn btn-xs btn-gold" data-bill-rep="${r.id}">🧾 ငွေရှင်း &amp; ဘောင်ချာထုတ်</button>` : `<span class="badge badge-active">ပြီးစီးပြီ</span>`}
-                <button class="btn btn-xs btn-danger" data-del-rep="${r.id}">ဖျက်မည်</button>
-              </td>
-            </tr>`;
-          }).join('')}
-        </tbody>
+        <thead><tr><th>လက်မှတ်ကုဒ်</th><th>ရက်စွဲ</th><th>ဖောက်သည်</th><th>အကြောင်းအရာ</th><th class="num">ကျသင့်ငွေ</th><th class="num">စရန်</th><th class="num">ကျန်ငွေ</th><th>အခြေအနေ &amp; ဘောင်ချာ</th></tr></thead>
+        <tbody id="rep-table-body"></tbody>
       </table></div>
     </div>
   `;
+
+  function updateRepairTableOnly() {
+    const tb = document.getElementById('rep-table-body');
+    if (!tb) return;
+    const q = qRep.trim().toLowerCase();
+    const rows = repList.filter((r) => !q || `${r.ticketCode || ''} ${r.customerName} ${r.description} ${r.date}`.toLowerCase().includes(q));
+    tb.innerHTML = rows.length === 0
+      ? `<tr><td colspan="8" style="color:#64748b; text-align:center;">ပြင်ဆင်/အော်ဒါ မှတ်တမ်း မတွေ့ပါ</td></tr>`
+      : rows.map((r) => {
+        const bal = Math.max(0, Number(r.totalFee || 0) - Number(r.deposit || 0));
+        return `<tr>
+          <td><code><strong>${escapeHtml(r.ticketCode || '-')}</strong></code></td>
+          <td>${escapeHtml(r.date)}</td>
+          <td><strong>${escapeHtml(r.customerName)}</strong></td>
+          <td>${escapeHtml(r.description)}</td>
+          <td class="num">${formatKs(r.totalFee)}</td>
+          <td class="num">${formatKs(r.deposit)}</td>
+          <td class="num" style="color:${bal > 0 ? '#dc2626' : '#166534'};"><strong>${formatKs(bal)}</strong></td>
+          <td style="display:flex; gap:5px;">
+            <button class="btn btn-xs btn-blue" data-lbl-rep="${escapeHtml(r.id)}">🏷️ လက်မှတ်</button>
+            ${r.status !== 'done' ? `<button class="btn btn-xs btn-gold" data-bill-rep="${escapeHtml(r.id)}">🧾 ငွေရှင်း &amp; ဘောင်ချာထုတ်</button>` : `<span class="badge badge-active">ပြီးစီးပြီ</span>`}
+            <button class="btn btn-xs btn-danger" data-del-rep="${escapeHtml(r.id)}">ဖျက်မည်</button>
+          </td>
+        </tr>`;
+      }).join('');
+
+    tb.querySelectorAll('[data-lbl-rep]').forEach((btn) => btn.onclick = () => {
+      let r = (store.state.repairs || []).find((x) => x.id === btn.dataset.lblRep);
+      if (!r) return;
+      if (!r.ticketCode) {
+        const code = makeRepairTicketCode(store.state.repairs);
+        r = { ...r, ticketCode: code };
+        store.put('repairs', r.id, r);
+      }
+      const bal = Math.max(0, Number(r.totalFee || 0) - Number(r.deposit || 0));
+      openLabelPrintModal({
+        items: [{
+          barcode: r.ticketCode,
+          itemName: r.description,
+          variant: `${r.customerName} | စရန် ${formatKs(r.deposit)}`,
+          sellPrice: bal
+        }],
+        businessName: store.profile?.tenant?.businessName || 'Simple Bag POS',
+        toast
+      });
+    });
+
+    tb.querySelectorAll('[data-bill-rep]').forEach((btn) => btn.onclick = () => {
+      const r = (store.state.repairs || []).find((x) => x.id === btn.dataset.billRep);
+      if (r) openRepairSettleModal(r);
+    });
+
+    tb.querySelectorAll('[data-del-rep]').forEach((btn) => btn.onclick = () => {
+      requireOwnerPassword('ပြင်ဆင်/အော်ဒါ မှတ်တမ်း ဖျက်သိမ်းခြင်း', () => {
+        store.remove('repairs', btn.dataset.delRep);
+        toast('ဖျက်ပြီးပါပြီ');
+      });
+    });
+  }
+
+  document.getElementById('btn-rep-cam').onclick = () => {
+    openCameraScannerModal({
+      title: '📷 အိတ်အပ်လက်မှတ် (REP-...) Scan ဖတ်ရန်',
+      allowContinuous: false,
+      toast,
+      onScan: (code, meta) => handleGlobalBarcodeScan(code, meta)
+    });
+  };
+
+  document.getElementById('rep-search').addEventListener('input', (e) => {
+    qRep = e.target.value;
+    updateRepairTableOnly();
+  });
 
   document.getElementById('rp-add').onclick = () => {
     const cust = document.getElementById('rp-cust').value.trim();
@@ -1663,60 +2507,53 @@ function renderRepairs(el) {
     const totalFee = Number(document.getElementById('rp-total').value || 0);
     const deposit = Number(document.getElementById('rp-dep').value || 0);
     if (!cust || !desc || totalFee <= 0) return toast('ဖောက်သည်အမည်၊ အကြောင်းအရာနှင့် ကျသင့်ငွေ ဖြည့်ပါ');
-    store.put('repairs', uid('rep'), { branchId: bId, date: todayISO(), customerName: cust, description: desc, totalFee, deposit, status: 'pending' });
-    toast('ပြင်ဆင်/အော်ဒါ မှတ်တမ်း သိမ်းပြီးပါပြီ');
+    const ticketCode = makeRepairTicketCode(store.state.repairs);
+    const newId = uid('rep');
+    const rec = { branchId: bId, ticketCode, date: todayISO(), customerName: cust, description: desc, totalFee, deposit, status: 'pending' };
+    store.put('repairs', newId, rec);
+    playScanSound('ok');
+    toast(`✅ သိမ်းပြီးပါပြီ — လက်မှတ်ကုဒ်: ${ticketCode}`);
+    const bal = Math.max(0, totalFee - deposit);
+    openLabelPrintModal({
+      items: [{
+        barcode: ticketCode,
+        itemName: desc,
+        variant: `${cust} | စရန် ${formatKs(deposit)}`,
+        sellPrice: bal
+      }],
+      businessName: store.profile?.tenant?.businessName || 'Simple Bag POS',
+      toast
+    });
   };
 
-  el.querySelectorAll('[data-bill-rep]').forEach((btn) => btn.onclick = () => {
-    const r = store.state.repairs.find((x) => x.id === btn.dataset.billRep);
-    if (!r) return;
-    const bal = Math.max(0, Number(r.totalFee || 0) - Number(r.deposit || 0));
-    store.put('repairs', r.id, { ...r, status: 'done' });
-    const brIdx = store.getBranches().findIndex((b) => b.branchId === r.branchId) + 1;
-    const vNo = voucherNoFor(brIdx || 1);
-    const saleObj = {
-      branchId: r.branchId, voucherNo: vNo, date: todayISO(), time: new Date().toTimeString().slice(0, 5),
-      items: [{ itemName: r.description, brandName: 'Repair/Order', variant: '', qty: 1, sellPrice: bal > 0 ? bal : Number(r.totalFee), costPrice: 0 }],
-      subTotal: bal > 0 ? bal : Number(r.totalFee), discount: 0, totalAmount: bal > 0 ? bal : Number(r.totalFee),
-      receivedAmount: bal > 0 ? bal : Number(r.totalFee), totalCost: 0, profit: bal > 0 ? bal : Number(r.totalFee),
-      paymentMethod: 'Cash', customerName: r.customerName, note: `စရန်ပေးပြီး: ${formatKs(r.deposit)}`
-    };
-    store.put('sales', uid('sale'), saleObj);
-    openReceiptModal(saleObj);
-  });
-
-  el.querySelectorAll('[data-del-rep]').forEach((btn) => btn.onclick = () => {
-    requireOwnerPassword('ပြင်ဆင်/အော်ဒါ မှတ်တမ်း ဖျက်သိမ်းခြင်း', () => {
-      store.remove('repairs', btn.dataset.delRep);
-      toast('ဖျက်ပြီးပါပြီ');
-    });
-  });
+  updateRepairTableOnly();
 }
 
 // ============================================================================
-// Tab 4: Damaged / Defective Bag Log (ပျက်စီး / ဇစ်ပျက် / မှိုတက် စာရင်း)
+// Tab 4: Damaged / Zipper Defect Bag Log
 // ============================================================================
 function renderDamages(el) {
   const bId = store.activeBranch === 'all_shops' ? (store.getBranches()[0]?.branchId || 'shop_1') : store.activeBranch;
   const invItems = store.state.inventory.filter((i) => i.branchId === bId && Number(i.qty) > 0);
-  const dmgList = store.state.damages.filter((d) => store.activeBranch === 'all_shops' ? true : d.branchId === store.activeBranch);
+  const dmgList = (store.state.damages || []).filter((d) => store.activeBranch === 'all_shops' ? true : d.branchId === store.activeBranch);
 
   el.innerHTML = `
     <div class="card">
-      <div class="card-title">⚠️ ပျက်စီး / ဇစ်ပျက် / မှိုတက် စာရင်းသွင်းရန် (${store.getBranchName(bId)})</div>
+      <div class="card-title">⚠️ ပျက်စီး / ဇစ်ပျက် / မှိုတက် စာရင်းသွင်းရန် (${escapeHtml(store.getBranchName(bId))})</div>
       <p style="font-size:12px; color:#64748b; margin-bottom:10px;">
-        ဆိုင်တွင် အိတ်သားရေကွာခြင်း၊ ဇစ်ပျက်ခြင်း (သို့မဟုတ်) မှိုတက်ပျက်စီးခြင်း ရှိပါက မှတ်တမ်းတင်ပါ — လက်ကျန်စာရင်းမှ အလိုအလျောက် နုတ်ပေးပါမည်။
+        ဆိုင်တွင် အိတ်သားရေကွာခြင်း၊ ဇစ်/ကလစ် ပျက်ခြင်း (သို့မဟုတ်) မှိုတက်ပျက်စီးခြင်း ရှိပါက မှတ်တမ်းတင်ပါ — လက်ကျန်စာရင်းမှ အလိုအလျောက် နုတ်ပေးပြီး အသားတင်အမြတ်ထဲ ထည့်တွက်ပေးပါမည်။
       </p>
       <div class="form-grid">
         <div class="field">
           <label>အိတ် / ပစ္စည်း ရွေးပါ</label>
-          <select id="dm-item">${invItems.map((i) => `<option value="${i.id}">${i.itemName} (${i.brandName}) - ကျန်: ${i.qty}</option>`).join('')}</select>
+          <select id="dm-item">${invItems.map((i) => `<option value="${escapeHtml(i.id)}">${escapeHtml(i.itemName)} (${escapeHtml(i.brandName)}${i.variant ? ` - ${escapeHtml(i.variant)}` : ''}) - ကျန်: ${i.qty}</option>`).join('')}</select>
         </div>
         <div class="field">
           <label>ပျက်စီးရသည့် အကြောင်းအရင်း</label>
           <select id="dm-reason">
             <option value="ဇစ် / ကလစ် ပျက်စီးမှု (Zipper/Clasp Defect)">🔗 ဇစ် / ကလစ် ပျက်စီးမှု</option>
             <option value="သားရေကွာ / အစွန်းအထင်း (Peeling/Stain)">👜 သားရေကွာ / အစွန်းအထင်း</option>
+            <option value="မှိုတက် / စိုစွတ်ပျက်စီးမှု (Mold/Moisture)">💧 မှိုတက် / စိုစွတ်ပျက်စီးမှု</option>
             <option value="စက်ချုပ်ချို့ယွင်းမှု (Factory Defect)">🏭 စက်ချုပ်ချို့ယွင်းမှု</option>
           </select>
         </div>
@@ -1726,15 +2563,15 @@ function renderDamages(el) {
     </div>
 
     <div class="card">
-      <div class="card-title">📋 ပျက်စီးဆုံးရှုံးမှု မှတ်တမ်းများ</div>
+      <div class="card-title">📋 ပျက်စီးဆုံးရှုံးမှု မှတ်တမ်းများ (${dmgList.length})</div>
       <div class="table-wrap"><table>
         <thead><tr><th>ရက်စွဲ</th><th>ဆိုင်</th><th>အိတ် / ပစ္စည်းအမည်</th><th>အကြောင်းအရင်း</th><th class="num">အရေအတွက်</th><th class="num">အရင်းဆုံးရှုံးတန်ဖိုး</th><th>လုပ်ဆောင်ချက်</th></tr></thead>
         <tbody>
           ${dmgList.map((d) => `<tr>
-            <td>${d.date}</td><td>${store.getBranchName(d.branchId)}</td>
-            <td><strong>${d.itemName}</strong></td><td>${d.reason}</td>
+            <td>${escapeHtml(d.date)}</td><td>${escapeHtml(store.getBranchName(d.branchId))}</td>
+            <td><strong>${escapeHtml(d.itemName)}</strong></td><td>${escapeHtml(d.reason)}</td>
             <td class="num"><strong>${d.qty}</strong></td><td class="num" style="color:#dc2626;">${formatKs(d.totalLoss)}</td>
-            <td><button class="btn btn-xs btn-danger" data-del-dmg="${d.id}">ဖျက်မည်</button></td>
+            <td><button class="btn btn-xs btn-danger" data-del-dmg="${escapeHtml(d.id)}">ဖျက်မည်</button></td>
           </tr>`).join('')}
         </tbody>
       </table></div>
@@ -1759,7 +2596,7 @@ function renderDamages(el) {
   };
 
   el.querySelectorAll('[data-del-dmg]').forEach((btn) => btn.onclick = () => {
-    const d = store.state.damages.find((x) => x.id === btn.dataset.delDmg);
+    const d = (store.state.damages || []).find((x) => x.id === btn.dataset.delDmg);
     if (!d) return;
     requireOwnerPassword('ပျက်စီးမှတ်တမ်း ဖျက်သိမ်းခြင်း', () => {
       const inv = store.state.inventory.find((x) => x.id === d.invId);
@@ -1770,17 +2607,24 @@ function renderDamages(el) {
   });
 }
 
+// ============================================================================
+// Tab 5: Branch Stock Transfers
+// ============================================================================
 function renderTrf(el) {
   const branches = store.getBranches();
   const map = new Map();
-  store.state.inventory.forEach((i) => map.set(`${i.itemName}|${i.brandName}|${i.unit}`, `${i.itemName} (${i.brandName}) - ${i.unit.split(' (')[0]}`));
+  store.state.inventory.forEach((i) => {
+    const k = `${i.itemName}|${i.brandName}|${i.variant || ''}|${i.unit}`;
+    const label = `${i.itemName} (${i.brandName}${i.variant ? ` - ${i.variant}` : ''}) - ${i.unit.split(' (')[0]}`;
+    map.set(k, label);
+  });
   el.innerHTML = `
     <div class="card">
       <div class="card-title">🚚 ဆိုင်ခွဲအချင်းချင်း အိတ်/ပစ္စည်း လွှဲပြောင်းခြင်း</div>
       <div class="form-grid">
-        <div class="field"><label>ပေးပို့ဆိုင်</label><select id="tf-from">${branches.map((b) => `<option value="${b.branchId}">${b.name}</option>`).join('')}</select></div>
-        <div class="field"><label>လက်ခံဆိုင်</label><select id="tf-to">${branches.slice().reverse().map((b) => `<option value="${b.branchId}">${b.name}</option>`).join('')}</select></div>
-        <div class="field"><label>အိတ် / ပစ္စည်း</label><select id="tf-prod">${Array.from(map.entries()).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+        <div class="field"><label>ပေးပို့ဆိုင်</label><select id="tf-from">${branches.map((b) => `<option value="${escapeHtml(b.branchId)}">${escapeHtml(b.name)}</option>`).join('')}</select></div>
+        <div class="field"><label>လက်ခံဆိုင်</label><select id="tf-to">${branches.slice().reverse().map((b) => `<option value="${escapeHtml(b.branchId)}">${escapeHtml(b.name)}</option>`).join('')}</select></div>
+        <div class="field"><label>အိတ် / ပစ္စည်း</label><select id="tf-prod">${Array.from(map.entries()).map(([k, v]) => `<option value="${escapeHtml(k)}">${escapeHtml(v)}</option>`).join('')}</select></div>
         <div class="field"><label>အရေအတွက်</label><input id="tf-qty" type="number" value="5" /></div>
       </div>
       <button id="tf-go" class="btn btn-primary" style="margin-top:10px;">လွှဲပြောင်းမည်</button>
@@ -1791,9 +2635,9 @@ function renderTrf(el) {
         <thead><tr><th>ရက်စွဲ</th><th>ပေးပို့ဆိုင်</th><th>လက်ခံဆိုင်</th><th>အိတ် / ပစ္စည်း</th><th class="num">အရေအတွက်</th><th>လုပ်ဆောင်ချက်</th></tr></thead>
         <tbody>
           ${store.state.transfers.map((t) => `<tr>
-            <td>${t.date}</td><td>${store.getBranchName(t.fromBranchId)}</td><td>${store.getBranchName(t.toBranchId)}</td>
-            <td><strong>${t.itemName}</strong> (${t.brandName})</td><td class="num"><strong>${t.qty}</strong></td>
-            <td><button class="btn btn-xs btn-danger" data-del-trf="${t.id}">ဖျက်မည်</button></td>
+            <td>${escapeHtml(t.date)}</td><td>${escapeHtml(store.getBranchName(t.fromBranchId))}</td><td>${escapeHtml(store.getBranchName(t.toBranchId))}</td>
+            <td><strong>${escapeHtml(t.itemName)}</strong> (${escapeHtml(t.brandName)})</td><td class="num"><strong>${t.qty}</strong></td>
+            <td><button class="btn btn-xs btn-danger" data-del-trf="${escapeHtml(t.id)}">ဖျက်မည်</button></td>
           </tr>`).join('')}
         </tbody>
       </table></div>
@@ -1801,12 +2645,12 @@ function renderTrf(el) {
   document.getElementById('tf-go').onclick = () => {
     const f = document.getElementById('tf-from').value, t = document.getElementById('tf-to').value, k = document.getElementById('tf-prod').value, q = Number(document.getElementById('tf-qty').value || 0);
     if (f === t || q <= 0) return toast('ဆိုင်ခွဲနှင့် အရေအတွက် မှန်ကန်စွာရွေးပါ');
-    const src = store.state.inventory.find((i) => i.branchId === f && `${i.itemName}|${i.brandName}|${i.unit}` === k);
+    const src = store.state.inventory.find((i) => i.branchId === f && `${i.itemName}|${i.brandName}|${i.variant || ''}|${i.unit}` === k);
     if (!src || Number(src.qty) < q) return toast('ပေးပို့မည့်ဆိုင်တွင် လက်ကျန်မလောက်ပါ');
     store.put('inventory', src.id, { ...src, qty: Number(src.qty) - q });
-    const dst = store.state.inventory.find((i) => i.branchId === t && `${i.itemName}|${i.brandName}|${i.unit}` === k);
-    if (dst) store.put('inventory', dst.id, { ...dst, qty: Number(dst.qty) + q });
-    else store.put('inventory', uid('prod'), { branchId: t, category: src.category || 'အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ်', itemName: src.itemName, brandName: src.brandName, variant: src.variant || '', unit: src.unit, costPrice: src.costPrice, sellPrice: src.sellPrice, qty: q });
+    const dst = store.state.inventory.find((i) => i.branchId === t && `${i.itemName}|${i.brandName}|${i.variant || ''}|${i.unit}` === k);
+    if (dst) store.put('inventory', dst.id, { ...dst, barcode: dst.barcode || src.barcode || '', qty: Number(dst.qty) + q });
+    else store.put('inventory', uid('prod'), { branchId: t, barcode: src.barcode || '', category: src.category || 'အမျိုးသမီး ဖက်ရှင်နှင့် လက်ကိုင်အိတ်', itemName: src.itemName, brandName: src.brandName, variant: src.variant || '', unit: src.unit, costPrice: src.costPrice, sellPrice: src.sellPrice, qty: q });
     store.put('transfers', uid('trf'), { fromBranchId: f, toBranchId: t, itemName: src.itemName, brandName: src.brandName, unit: src.unit, qty: q, date: todayISO() });
     toast('ဆိုင်ခွဲ Stock လွှဲပြောင်းပြီးပါပြီ');
   };
@@ -1818,6 +2662,9 @@ function renderTrf(el) {
   });
 }
 
+// ============================================================================
+// Tab 6: Expenses & Receivables
+// ============================================================================
 function renderFin(el) {
   const bId = store.activeBranch === 'all_shops' ? (store.getBranches()[0]?.branchId || 'shop_1') : store.activeBranch;
   const recvs = store.state.receivables.filter((r) => (store.activeBranch === 'all_shops' ? true : r.branchId === store.activeBranch) && Number(r.balance) > 0);
@@ -1825,9 +2672,9 @@ function renderFin(el) {
   el.innerHTML = `
     <div class="grid-2">
       <div class="card">
-        <div class="card-title">💸 အထွေထွေအသုံးစရိတ် (${store.getBranchName(bId)})</div>
+        <div class="card-title">💸 အထွေထွေအသုံးစရိတ် (${escapeHtml(store.getBranchName(bId))})</div>
         <div class="form-grid">
-          <div class="field"><label>ခေါင်းစဉ်</label><select id="e-cat">${EXPENSE_CATEGORIES.map((c) => `<option value="${c}">${c}</option>`).join('')}</select></div>
+          <div class="field"><label>ခေါင်းစဉ်</label><select id="e-cat">${EXPENSE_CATEGORIES.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}</select></div>
           <div class="field"><label>ပမာဏ (Ks)</label><input id="e-amt" type="number" placeholder="10000" /></div>
         </div>
         <button id="e-add" class="btn btn-primary" style="margin-top:10px;">သိမ်းမည်</button>
@@ -1835,10 +2682,10 @@ function renderFin(el) {
           <thead><tr><th>ရက်စွဲ</th><th>ခေါင်းစဉ်</th><th class="num">ပမာဏ</th><th>ပြင်/ဖျက်</th></tr></thead>
           <tbody>
             ${exps.slice(0, 15).map((e) => `<tr>
-              <td>${e.date}</td><td>${e.category}</td><td class="num"><strong>${formatKs(e.amount)}</strong></td>
+              <td>${escapeHtml(e.date)}</td><td>${escapeHtml(e.category)}</td><td class="num"><strong>${formatKs(e.amount)}</strong></td>
               <td style="display:flex; gap:5px;">
-                <button class="btn btn-xs btn-outline" data-edit-exp="${e.id}">ပြင်မည်</button>
-                <button class="btn btn-xs btn-danger" data-del-exp="${e.id}">ဖျက်မည်</button>
+                <button class="btn btn-xs btn-outline" data-edit-exp="${escapeHtml(e.id)}">ပြင်မည်</button>
+                <button class="btn btn-xs btn-danger" data-del-exp="${escapeHtml(e.id)}">ဖျက်မည်</button>
               </td>
             </tr>`).join('')}
           </tbody>
@@ -1850,10 +2697,10 @@ function renderFin(el) {
           <thead><tr><th>ဝယ်သူ</th><th class="num">ကျန်ငွေ</th><th>အကြွေးဆပ်ရန်</th></tr></thead>
           <tbody>
             ${recvs.map((r) => `<tr>
-              <td><strong>${r.customerName}</strong></td><td class="num" style="color:#dc2626;"><strong>${formatKs(r.balance)}</strong></td>
+              <td><strong>${escapeHtml(r.customerName)}</strong></td><td class="num" style="color:#dc2626;"><strong>${formatKs(r.balance)}</strong></td>
               <td style="display:flex; gap:5px;">
-                <button class="btn btn-xs btn-outline" data-part-pay="${r.id}">ခွဲဆပ်မည်</button>
-                <button class="btn btn-xs btn-primary" data-pay="${r.id}">အပြေဆပ်မည်</button>
+                <button class="btn btn-xs btn-outline" data-part-pay="${escapeHtml(r.id)}">ခွဲဆပ်မည်</button>
+                <button class="btn btn-xs btn-primary" data-pay="${escapeHtml(r.id)}">အပြေဆပ်မည်</button>
               </td>
             </tr>`).join('')}
           </tbody>
@@ -1891,6 +2738,9 @@ function renderFin(el) {
   });
 }
 
+// ============================================================================
+// Tab 7: Consolidated Profit Report (Owner Only)
+// ============================================================================
 function renderRep(el) {
   const branches = store.getBranches();
   const s = store.getSummary(rStart, rEnd);
@@ -1898,12 +2748,12 @@ function renderRep(el) {
     <div class="card">
       <div class="card-title"><span>📊 ဆိုင်ခွဲများ အားလုံး ပေါင်းချုပ်စာရင်း (${branches.length} ဆိုင်)</span><button id="r-ex" class="btn btn-gold btn-sm">📥 Excel ထုတ်မည်</button></div>
       <div class="form-grid" style="margin-bottom:12px;">
-        <div class="field"><label>စတင်ရက်</label><input id="rs" type="date" value="${rStart}" /></div>
-        <div class="field"><label>ပြီးဆုံးရက်</label><input id="re" type="date" value="${rEnd}" /></div>
+        <div class="field"><label>စတင်ရက်</label><input id="rs" type="date" value="${escapeHtml(rStart)}" /></div>
+        <div class="field"><label>ပြီးဆုံးရက်</label><input id="re" type="date" value="${escapeHtml(rEnd)}" /></div>
         <div class="field" style="display:flex; align-items:flex-end;"><button id="rf" class="btn btn-primary btn-block">စာရင်းစစ်မည်</button></div>
       </div>
       <div class="table-wrap"><table>
-        <thead><tr><th>စာရင်းခေါင်းစဉ်</th>${branches.map((b) => `<th class="num">${b.name}</th>`).join('')}<th class="num" style="background:#fffbeb;">ပေါင်းချုပ်</th></tr></thead>
+        <thead><tr><th>စာရင်းခေါင်းစဉ်</th>${branches.map((b) => `<th class="num">${escapeHtml(b.name)}</th>`).join('')}<th class="num" style="background:#fffbeb;">ပေါင်းချုပ်</th></tr></thead>
         <tbody>
           <tr><td><strong>ရောင်းရငွေ (Sales)</strong></td>${branches.map((b) => `<td class="num">${formatKs(s[b.branchId]?.sales)}</td>`).join('')}<td class="num" style="background:#fffbeb;"><strong>${formatKs(s.all_shops.sales)}</strong></td></tr>
           <tr><td><strong>အရင်း (COGS)</strong></td>${branches.map((b) => `<td class="num">${formatKs(s[b.branchId]?.cogs)}</td>`).join('')}<td class="num" style="background:#fffbeb;">${formatKs(s.all_shops.cogs)}</td></tr>
@@ -1919,9 +2769,13 @@ function renderRep(el) {
   document.getElementById('r-ex').onclick = async () => { await exportExcel(store, rStart, rEnd); toast('Excel ဖိုင် ထုတ်ပြီးပါပြီ'); };
 }
 
+// ============================================================================
+// Tab 8: Branches, Password, Scanner Settings & Renewal Contact (Owner Only)
+// ============================================================================
 function renderSettings(el) {
   const branches = store.getBranches();
   el.innerHTML = `
+    ${renderContactCardHTML('📞 သက်တမ်းတိုးရန်နှင့် အကူအညီ ဆက်သွယ်ရန်')}
     <div class="grid-2">
       <div class="card">
         <div class="card-title">🏪 ဆိုင်အရေအတွက် Manual တိုး/ပြင်/ဖျက်ရန် (လက်ရှိ ${branches.length} ဆိုင်)</div>
@@ -1934,10 +2788,10 @@ function renderSettings(el) {
           <thead><tr><th>ဆိုင်အမည်</th><th>လိပ်စာ/ဖုန်း</th><th>ပြင်/ဖျက်</th></tr></thead>
           <tbody>
             ${branches.map((b) => `<tr>
-              <td><strong>${b.name}</strong></td><td>${b.address || ''} ${b.phone || ''}</td>
+              <td><strong>${escapeHtml(b.name)}</strong></td><td>${escapeHtml(b.address || '')} ${escapeHtml(b.phone || '')}</td>
               <td style="display:flex; gap:5px;">
-                <button class="btn btn-xs btn-outline" data-rename-br="${b.branchId}">အမည်ပြင်</button>
-                ${branches.length > 1 ? `<button class="btn btn-xs btn-danger" data-del-br="${b.branchId}">ဖျက်မည်</button>` : ''}
+                <button class="btn btn-xs btn-outline" data-rename-br="${escapeHtml(b.branchId)}">အမည်ပြင်</button>
+                ${branches.length > 1 ? `<button class="btn btn-xs btn-danger" data-del-br="${escapeHtml(b.branchId)}">ဖျက်မည်</button>` : ''}
               </td>
             </tr>`).join('')}
           </tbody>
@@ -1945,15 +2799,20 @@ function renderSettings(el) {
       </div>
 
       <div class="card">
-        <div class="card-title">🔐 Owner စိတ်တိုင်းကျ စကားဝှက် (Password) စီမံရန်</div>
-        <p style="font-size:13px; color:#64748b; margin-bottom:12px;">
-          အဝင်အထွက်စာရင်းများ ပြင်ဆင်/ဖျက်သိမ်းခြင်းနှင့် Owner Mode အတွက် ဆိုင်ပိုင်ရှင် စိတ်ကြိုက် စကားဝှက် (Password) ကို အချိန်မရွေး ပြောင်းလဲနိုင်ပါသည်။
+        <div class="card-title">🔐 Owner Password &amp; Barcode Scanner</div>
+        <p style="font-size:12.5px; color:#64748b; margin-bottom:10px;">
+          အဝင်အထွက်စာရင်းများ ပြင်/ဖျက်ခြင်း၊ Owner Mode ပြန်ဝင်ခြင်းနှင့် Barcode Scanner ဆက်တင်များကို ဤနေရာမှ စီမံနိုင်ပါသည်။
         </p>
-        <button id="btn-open-pw-modal" class="btn btn-gold btn-block" style="padding:13px;">🔐 Owner စကားဝှက် (Password) အသစ်ပြောင်းလဲမည်</button>
+        <button id="btn-open-pw-modal" class="btn btn-gold btn-block" style="padding:12px; margin-bottom:8px;">🔐 Owner စကားဝှက် (Password) ပြောင်းလဲမည်</button>
+        <button id="btn-set-scanner" class="btn btn-blue btn-block" style="padding:12px; margin-bottom:8px;">⚙️ Barcode Scanner စမ်းသပ် &amp; ပြင်ဆင်မည်</button>
+        <button id="btn-set-guide" class="btn btn-outline btn-block" style="padding:11px;">📖 အသုံးပြုနည်း လမ်းညွှန်စာအုပ် ဖွင့်မည်</button>
       </div>
     </div>`;
 
+  bindGuideEvents(el, toast);
   document.getElementById('btn-open-pw-modal').onclick = openChangePasswordModal;
+  document.getElementById('btn-set-scanner').onclick = () => openScannerTestModal({ toast });
+  document.getElementById('btn-set-guide').onclick = () => { tab = 'guide'; render(); };
 
   document.getElementById('btn-add-branch').onclick = () => {
     const name = document.getElementById('new-br-name').value.trim();
@@ -1986,7 +2845,11 @@ function renderSettings(el) {
 (async () => {
   const saved = localStorage.getItem(SESSION_KEY);
   if (saved) {
-    await startSession(await resolveProfile(JSON.parse(saved)));
+    try {
+      await startSession(await resolveProfile(JSON.parse(saved)));
+    } catch (e) {
+      render();
+    }
   } else if (auth) {
     onAuthStateChanged(auth, async (u) => {
       if (u && !profile) await startSession(await resolveProfile(u));
