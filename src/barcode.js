@@ -1,8 +1,17 @@
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 
 // ============================================================================
-// Simple Bag POS v2.0 — Universal Barcode Engine & Hang-Tag Label Renderer
-// Prefix: 201 (GS1 in-store internal EAN-13 codes, distinct from Grocery 200)
+// Simple Bag POS v2.0 — Universal Barcode Engine
+// Supports:
+//   - Wired USB (OTG), 2.4GHz Wireless Dongle, Bluetooth HID Scanners
+//     (Xprinter, Sunmi, Newland, Netum, Syble, Eyoyo, Zebra, Honeywell,
+//      Datalogic, Symbol, Munbyn, Rongta, Inateck, Tera, etc.)
+//   - Phone / Tablet Rear Camera Offline Scanner (Single & Continuous Mode)
+//   - Gallery Photo Barcode Scan & Torch / Flashlight Toggle
+//   - Myanmar/Shan/Thai/Fullwidth Digit Auto-Normalization
+//   - UPC-A (12-digit) <-> EAN-13 (leading-0 13-digit) Cross-Matching
+//   - GS1 In-Store EAN-13 (201...) & Code 128B (REP-... tickets) SVG Labels
+//   - Optional Bag Color/Size (variant) printing on Hang-Tag / Sticker labels
 // ============================================================================
 
 const SCAN_PREFS_KEY = 'bag_scan_prefs_v2';
@@ -45,7 +54,7 @@ export function escapeHtml(str) {
 }
 
 // ============================================================================
-// 1. Digit Normalization & Cross-Brand Format Matching
+// 1. Normalization & Cross-Brand Scanner Format Matching
 // ============================================================================
 export function containsMyanmarDigits(raw) {
   return /[\u1040-\u1049\u1090-\u1099]/.test(String(raw || ''));
@@ -53,22 +62,28 @@ export function containsMyanmarDigits(raw) {
 
 function normalizeChar(ch) {
   const code = ch.charCodeAt(0);
-  if (code >= 0x1040 && code <= 0x1049) return String(code - 0x1040); // Myanmar ၀-၉
-  if (code >= 0x1090 && code <= 0x1099) return String(code - 0x1090); // Shan digits
-  if (code >= 0x0e50 && code <= 0x0e59) return String(code - 0x0e50); // Thai ๐-๙
-  if (code >= 0xff10 && code <= 0xff19) return String(code - 0xff10); // Fullwidth ０-９
+  // Myanmar digits ၀..၉ -> 0..9
+  if (code >= 0x1040 && code <= 0x1049) return String(code - 0x1040);
+  // Shan digits -> 0..9
+  if (code >= 0x1090 && code <= 0x1099) return String(code - 0x1090);
+  // Thai digits ๐..๙ -> 0..9
+  if (code >= 0x0e50 && code <= 0x0e59) return String(code - 0x0e50);
+  // Fullwidth ASCII digits ０..９ -> 0..9
+  if (code >= 0xff10 && code <= 0xff19) return String(code - 0xff10);
   return ch;
 }
 
 export function normalizeBarcode(raw) {
   if (raw === null || raw === undefined) return '';
   let s = String(raw);
-  // Remove zero-width characters, BOM & control characters
+  // Strip invisible zero-width characters, BOM & control characters
   s = s.replace(/[\u200B-\u200D\uFEFF\x00-\x1F\x7F]/g, '').trim();
-  // Strip ISO 15424 AIM symbology prefix (e.g. ]C1, ]E0, ]A0, ]Q1, ]e0)
+  // Strip ISO 15424 AIM symbology identifier prefix (e.g. ]C1, ]E0, ]A0, ]Q1, ]e0)
   s = s.replace(/^\][A-Za-z][0-9]/, '');
   let out = '';
-  for (let i = 0; i < s.length; i++) out += normalizeChar(s[i]);
+  for (let i = 0; i < s.length; i++) {
+    out += normalizeChar(s[i]);
+  }
   return out.trim();
 }
 
@@ -81,19 +96,22 @@ export function looksLikeBarcode(raw) {
 }
 
 // ============================================================================
-// 2. Check Digits (EAN-13, UPC-A, EAN-8) & GS1 201... Generator
+// 2. Check Digits (EAN-13, UPC-A, EAN-8) & Format Detection
 // ============================================================================
 export function computeEAN13CheckDigit(first12) {
   const s = String(first12 || '');
   if (!/^\d{12}$/.test(s)) return null;
   let total = 0;
-  for (let i = 0; i < 12; i++) total += Number(s[i]) * (i % 2 === 0 ? 1 : 3);
+  for (let i = 0; i < 12; i++) {
+    total += Number(s[i]) * (i % 2 === 0 ? 1 : 3);
+  }
   return String((10 - (total % 10)) % 10);
 }
 
 export function isValidEAN13(code) {
   const c = normalizeBarcode(code);
-  return /^\d{13}$/.test(c) && computeEAN13CheckDigit(c.slice(0, 12)) === c[12];
+  if (!/^\d{13}$/.test(c)) return false;
+  return computeEAN13CheckDigit(c.slice(0, 12)) === c[12];
 }
 
 export function isValidUPCA(code) {
@@ -105,20 +123,23 @@ export function isValidUPCA(code) {
     if (i % 2 === 0) odd += Number(c[i]);
     else even += Number(c[i]);
   }
-  return String((10 - ((odd * 3 + even) % 10)) % 10) === c[11];
+  const cd = String((10 - ((odd * 3 + even) % 10)) % 10);
+  return cd === c[11];
 }
 
 export function isValidEAN8(code) {
   const c = normalizeBarcode(code);
   if (!/^\d{8}$/.test(c)) return false;
   let total = 0;
-  for (let i = 0; i < 7; i++) total += Number(c[i]) * (i % 2 === 0 ? 3 : 1);
-  return String((10 - (total % 10)) % 10) === c[7];
+  for (let i = 0; i < 7; i++) {
+    total += Number(c[i]) * (i % 2 === 0 ? 3 : 1);
+  }
+  const cd = String((10 - (total % 10)) % 10);
+  return cd === c[7];
 }
 
 export function detectBarcodeFormat(raw) {
   const code = normalizeBarcode(raw);
-  if (/^REP-[A-Z0-9]+$/i.test(code)) return { format: 'Repair Ticket (Code 128)', validCheckDigit: null };
   if (/^\d{13}$/.test(code)) return { format: 'EAN-13', validCheckDigit: isValidEAN13(code) };
   if (/^\d{12}$/.test(code)) return { format: 'UPC-A', validCheckDigit: isValidUPCA(code) };
   if (/^\d{8}$/.test(code)) return { format: 'EAN-8', validCheckDigit: isValidEAN8(code) };
@@ -131,6 +152,7 @@ export function barcodeMatches(storedRaw, scannedRaw) {
   const b = normalizeBarcode(scannedRaw).toUpperCase();
   if (!a || !b) return false;
   if (a === b) return true;
+  // Cross-match UPC-A (12 digits) <-> EAN-13 with leading zero (13 digits)
   if (/^\d{12}$/.test(a) && /^\d{13}$/.test(b) && `0${a}` === b) return true;
   if (/^\d{13}$/.test(a) && /^\d{12}$/.test(b) && a === `0${b}`) return true;
   return false;
@@ -143,6 +165,8 @@ export function findItemByBarcode(inventory, branchId, rawCode) {
   return list.find((it) => it.branchId === branchId && it.barcode && barcodeMatches(it.barcode, clean)) || null;
 }
 
+// Generate unique valid GS1 in-store EAN-13 code for Bag POS (201XXXXXXXXXC)
+// Separate prefix (201) prevents collision with Grocery POS (200) and real retail codes
 export function generateInternalBarcode(existingInventory, prefix = '201') {
   const safePrefix = /^\d{3}$/.test(prefix) ? prefix : '201';
   const used = new Set(
@@ -160,7 +184,8 @@ export function generateInternalBarcode(existingInventory, prefix = '201') {
   let nextSeq = maxSeq + 1;
   for (let tries = 0; tries < 5000; tries++) {
     const first12 = safePrefix + String(nextSeq).padStart(9, '0');
-    const candidate = first12 + computeEAN13CheckDigit(first12);
+    const cd = computeEAN13CheckDigit(first12);
+    const candidate = first12 + cd;
     if (!used.has(candidate)) return candidate;
     nextSeq += 1;
   }
@@ -247,13 +272,14 @@ function keyFromEvent(e) {
   return '';
 }
 
-export function createHardwareScannerListener({ onScan, getPrefs } = {}) {
+export function createHardwareScannerListener({ onScan, onRawCapture, getPrefs } = {}) {
   let buffer = '';
   let rawBuffer = '';
   let firstKeyTime = 0;
   let lastKeyTime = 0;
   let keyCount = 0;
   let flushTimer = null;
+  let suspended = false;
   let lastEmitCode = '';
   let lastEmitTime = 0;
 
@@ -279,10 +305,14 @@ export function createHardwareScannerListener({ onScan, getPrefs } = {}) {
 
     if (cleaned.length < minLen) return false;
     const now = Date.now();
+    // Bounce / double-trigger guard
     if (cleaned === lastEmitCode && now - lastEmitTime < 260) return true;
     lastEmitCode = cleaned;
     lastEmitTime = now;
 
+    if (typeof onRawCapture === 'function') {
+      onRawCapture({ raw: rawText, code: cleaned, suffix, avgGap: Math.round(avgGap), hadMyanmar });
+    }
     if (typeof onScan === 'function') {
       onScan(cleaned, { raw: rawText, suffix, avgGap: Math.round(avgGap), hadMyanmar });
     }
@@ -290,6 +320,7 @@ export function createHardwareScannerListener({ onScan, getPrefs } = {}) {
   };
 
   const handler = (e) => {
+    if (suspended) return;
     if (e.ctrlKey || e.altKey || e.metaKey) return;
 
     const prefs = getPrefs ? getPrefs() : loadScanPrefs();
@@ -301,17 +332,18 @@ export function createHardwareScannerListener({ onScan, getPrefs } = {}) {
     const isScanSearch = Boolean(active && active.dataset && active.dataset.scanSearch === '1');
     const isIgnoredField = isInput && !isBarcodeField && !isScanSearch;
 
-    // Dedicated barcode field handles chars & Enter itself
+    // Dedicated barcode input field handles Enter natively via its own listener
     if (isBarcodeField) return;
 
     const now = Date.now();
     const key = e.key || '';
 
+    // Suffix keys: Enter, Tab, or ArrowDown
     if (key === 'Enter' || key === 'Tab' || key === 'ArrowDown') {
       if (buffer.length >= Number(prefs.minBarcodeLen || 4)) {
         const span = Math.max(1, lastKeyTime - firstKeyTime);
         const avgGap = keyCount > 1 ? span / (keyCount - 1) : 0;
-        const burstConfirmed = avgGap <= maxGap || (!isInput && looksLikeBarcode(buffer));
+        const burstConfirmed = avgGap <= maxGap || (!isInput && /^[A-Za-z0-9\-_.]{4,}$/.test(buffer));
 
         if (burstConfirmed) {
           e.preventDefault();
@@ -333,6 +365,7 @@ export function createHardwareScannerListener({ onScan, getPrefs } = {}) {
     }
 
     if (key === 'Shift' || key === 'CapsLock' || key === 'Dead' || key === 'Escape') return;
+
     if (isIgnoredField) {
       reset();
       return;
@@ -342,7 +375,9 @@ export function createHardwareScannerListener({ onScan, getPrefs } = {}) {
     if (!ch) return;
 
     const gap = lastKeyTime > 0 ? now - lastKeyTime : 0;
-    if (buffer.length > 0 && gap > maxGap) reset();
+    if (buffer.length > 0 && gap > maxGap) {
+      reset();
+    }
 
     if (buffer.length === 0) firstKeyTime = now;
     lastKeyTime = now;
@@ -369,10 +404,15 @@ export function createHardwareScannerListener({ onScan, getPrefs } = {}) {
   };
 
   window.addEventListener('keydown', handler, true);
+
   return {
     destroy: () => {
       reset();
       window.removeEventListener('keydown', handler, true);
+    },
+    setSuspended: (val) => {
+      suspended = Boolean(val);
+      if (suspended) reset();
     }
   };
 }
@@ -428,9 +468,13 @@ export async function openCameraScannerModal({
         <span>${escapeHtml(title)}</span>
         <button id="cam-close" class="btn btn-xs btn-outline">✕ ပိတ်မည်</button>
       </div>
+
       <div id="cam-msg" style="font-size:12px; color:#475569; margin-bottom:6px;">ကင်မရာ ဖွင့်နေပါသည်...</div>
-      <div class="cam-box"><div id="cam-reader"></div></div>
-      <div id="cam-last" style="display:none; background:#fdf4ff; border:1px solid #e879f9; border-radius:9px; padding:7px 10px; font-size:12px; font-weight:700; color:#4a044e; margin-top:6px;"></div>
+      <div class="cam-box">
+        <div id="cam-reader"></div>
+      </div>
+
+      <div id="cam-last" style="display:none; background:#fdf4ff; border:1px solid #f0abfc; border-radius:9px; padding:7px 10px; font-size:12px; font-weight:700; color:#4a044e; margin-top:6px;"></div>
 
       <div class="cam-controls">
         ${allowContinuous ? `<button id="cam-cont" class="btn btn-xs ${continuousMode ? 'btn-primary' : 'btn-outline'}">${continuousMode ? '🔁 ဆက်တိုက် Scan: ON' : '1️⃣ တစ်ခုချင်း Scan'}</button>` : ''}
@@ -443,15 +487,15 @@ export async function openCameraScannerModal({
       </div>
 
       <div class="field" style="margin-top:10px;">
-        <label>ကင်မရာမဖတ်နိုင်ပါက / Barcode ကိုယ်တိုင်ရိုက်ထည့်ရန်</label>
+        <label>ကင်မရာမဖတ်နိုင်ပါက / Barcode သို့မဟုတ် REP-... လက်မှတ်ကုဒ် ရိုက်ထည့်ရန်</label>
         <div class="input-with-btn">
-          <input id="cam-manual" type="text" data-barcode-input="1" placeholder="ဥပမာ - 2010000000014 သို့မဟုတ် REP-123456" />
+          <input id="cam-manual" type="text" data-barcode-input="1" placeholder="ဥပမာ - 2010000000014 သို့ REP-482910" />
           <button id="cam-manual-ok" class="btn btn-sm btn-primary">ထည့်မည်</button>
         </div>
       </div>
 
       <div class="cam-hint">
-        💡 Barcode / Hang-Tag မျဉ်းကြောင်းများကို အလင်းပြန်ခြင်းမရှိဘဲ အကွက်အတွင်း ချိန်ထားပါ။ ကင်မရာ ခွင့်ပြုချက် မရပါက ဖုန်း <strong>Settings → Apps → Simple Bag POS → Permissions → Camera → Allow</strong> ဖွင့်ပေးပါ။
+        💡 အိတ် Hang-Tag သို့မဟုတ် စတစ်ကာ Barcode ကို အလင်းပြန်ခြင်းမရှိဘဲ အကွက်အတွင်း ရှင်းရှင်းလင်းလင်း ချိန်ထားပါ။ ကင်မရာ ခွင့်ပြုချက် (Camera Permission) မရပါက ဖုန်း <strong>Settings → Apps → Simple Bag POS → Permissions → Camera → Allow</strong> ပြုလုပ်ပေးပါ။
       </div>
     </div>
   `;
@@ -463,10 +507,14 @@ export async function openCameraScannerModal({
   const switchBtn = modal.querySelector('#cam-switch');
 
   const safeStop = async () => {
-    try { if (scanner && isRunning) await scanner.stop(); } catch (e) {}
+    try {
+      if (scanner && isRunning) await scanner.stop();
+    } catch (e) {}
     isRunning = false;
     torchOn = false;
-    try { if (scanner) scanner.clear(); } catch (e) {}
+    try {
+      if (scanner) scanner.clear();
+    } catch (e) {}
   };
 
   const closeModal = async () => {
@@ -478,12 +526,16 @@ export async function openCameraScannerModal({
     modal.remove();
   };
 
-  const onEsc = (e) => { if (e.key === 'Escape') closeModal(); };
+  const onEsc = (e) => {
+    if (e.key === 'Escape') closeModal();
+  };
   window.addEventListener('keydown', onEsc);
   activeCamStopper = closeModal;
 
   modal.querySelector('#cam-close').onclick = closeModal;
-  modal.onclick = (e) => { if (e.target === modal) closeModal(); };
+  modal.onclick = (e) => {
+    if (e.target === modal) closeModal();
+  };
 
   const handleDecoded = async (rawText) => {
     const clean = normalizeBarcode(rawText);
@@ -500,7 +552,9 @@ export async function openCameraScannerModal({
     if (typeof onScan === 'function') {
       await onScan(clean, { source: 'camera', continuous: continuousMode });
     }
-    if (!continuousMode) await closeModal();
+    if (!continuousMode) {
+      await closeModal();
+    }
   };
 
   const startCamera = async (cameraConfig) => {
@@ -513,21 +567,22 @@ export async function openCameraScannerModal({
           verbose: false
         });
       }
+      const config = {
+        fps: 12,
+        qrbox: (vw, vh) => ({
+          width: Math.max(170, Math.floor(vw * 0.84)),
+          height: Math.max(100, Math.floor(Math.min(vh * 0.52, 180)))
+        })
+      };
       await scanner.start(
         cameraConfig,
-        {
-          fps: 12,
-          qrbox: (vw, vh) => ({
-            width: Math.max(170, Math.floor(vw * 0.84)),
-            height: Math.max(100, Math.floor(Math.min(vh * 0.52, 180)))
-          })
-        },
+        config,
         (decodedText) => { handleDecoded(decodedText); },
         () => {}
       );
       isRunning = true;
       msgEl.textContent = continuousMode
-        ? '🔁 ဆက်တိုက် Scan Mode — အိတ် Barcode များ ဆက်တိုက် ချိန်ဖတ်နိုင်ပါသည်'
+        ? '🔁 ဆက်တိုက် Scan Mode — အိတ် Barcode များကို ဆက်တိုက် ချိန်ဖတ်နိုင်ပါသည်'
         : '📷 Barcode ပေါ်သို့ ကင်မရာကို ချိန်ထားပါ';
 
       try {
@@ -564,7 +619,7 @@ export async function openCameraScannerModal({
       btn.className = `btn btn-xs ${continuousMode ? 'btn-primary' : 'btn-outline'}`;
       btn.textContent = continuousMode ? '🔁 ဆက်တိုက် Scan: ON' : '1️⃣ တစ်ခုချင်း Scan';
       msgEl.textContent = continuousMode
-        ? '🔁 ဆက်တိုက် Scan Mode — အိတ် Barcode များ ဆက်တိုက် ချိန်ဖတ်နိုင်ပါသည်'
+        ? '🔁 ဆက်တိုက် Scan Mode — အိတ် Barcode များကို ဆက်တိုက် ချိန်ဖတ်နိုင်ပါသည်'
         : '📷 Barcode ပေါ်သို့ ကင်မရာကို ချိန်ထားပါ';
     };
   }
@@ -594,7 +649,10 @@ export async function openCameraScannerModal({
     try {
       await safeStop();
       if (!scanner) {
-        scanner = new Html5Qrcode('cam-reader', { formatsToSupport: getSupportedFormats(), verbose: false });
+        scanner = new Html5Qrcode('cam-reader', {
+          formatsToSupport: getSupportedFormats(),
+          verbose: false
+        });
       }
       const decoded = await scanner.scanFile(file, false);
       await handleDecoded(decoded);
@@ -622,7 +680,10 @@ export async function openCameraScannerModal({
   };
   modal.querySelector('#cam-manual-ok').onclick = submitManual;
   manualInp.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); submitManual(); }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitManual();
+    }
   });
 
   setTimeout(async () => {
@@ -675,7 +736,7 @@ export function openScannerTestModal({ toast, onPrefsChanged } = {}) {
         </div>
       </div>
 
-      <div style="display:flex; flex-direction:column; gap:7px; font-size:12.5px; margin-bottom:11px; background:#f8fafc; padding:10px; border-radius:10px; border:1px solid #e2e8f0;">
+      <div style="display:flex; flex-direction:column; gap:7px; font-size:12.5px; margin-bottom:11px; background:#fdf4ff; padding:10px; border-radius:10px; border:1px solid #f0abfc;">
         <label style="display:flex; align-items:center; gap:7px; cursor:pointer;"><input id="st-sound" type="checkbox" ${prefs.soundEnabled ? 'checked' : ''} /> 🔊 Scan ဖတ်ပြီးတိုင်း "တီ" အသံမြည်မည်</label>
         <label style="display:flex; align-items:center; gap:7px; cursor:pointer;"><input id="st-vib" type="checkbox" ${prefs.vibrateEnabled ? 'checked' : ''} /> 📳 ဖုန်းတုန်ခါမှု (Vibrate) ဖွင့်မည်</label>
         <label style="display:flex; align-items:center; gap:7px; cursor:pointer;"><input id="st-flush" type="checkbox" ${prefs.autoFlushNoSuffix ? 'checked' : ''} /> ⚡ Enter မပါသော Scanner များ အလိုအလျောက် လက်ခံမည်</label>
@@ -687,7 +748,7 @@ export function openScannerTestModal({ toast, onPrefsChanged } = {}) {
       </div>
 
       <div id="st-result" style="background:#f1f5f9; border:1px solid #cbd5e1; border-radius:10px; padding:10px; font-size:12px; margin-bottom:10px;">
-        စမ်းသပ်မှု ရလဒ် မရှိသေးပါ — Scanner ဖြင့် အိတ်တံဆိပ်တစ်ခု ဖတ်ကြည့်ပါ။
+        စမ်းသပ်မှု ရလဒ် မရှိသေးပါ — Scanner ဖြင့် အိတ် Hang-Tag သို့မဟုတ် ပစ္စည်းတစ်ခု ဖတ်ကြည့်ပါ။
       </div>
 
       <div class="cam-hint" style="margin-bottom:10px;">
@@ -726,9 +787,9 @@ export function openScannerTestModal({ toast, onPrefsChanged } = {}) {
       resEl.innerHTML = `
         <div><strong>ဖတ်မိသော မူရင်းစာသား:</strong> <code>${escapeHtml(raw)}</code></div>
         <div><strong>စနစ်က လက်ခံမည့် Barcode:</strong> <strong style="color:#701a75;">${escapeHtml(clean)}</strong> (${clean.length} လုံး)</div>
-        <div><strong>ပုံစံ (Format):</strong> ${escapeHtml(info.format)} • Check Digit: ${digitNote}</div>
-        <div><strong>Suffix:</strong> ${escapeHtml(e.key)} • <strong>အမြန်နှုန်း:</strong> ${avgGap} ms/char</div>
-        ${hadMm ? `<div style="color:#dc2626; font-weight:700; margin-top:4px;">⚠️ မြန်မာဂဏန်း ဝင်လာပါသည် — App က အလိုအလျောက် ပြောင်းပေးသော်လည်း Scanner သုံးချိန် Physical Keyboard ကို English (US) ပြောင်းထားရန် အကြံပြုပါသည်။</div>` : ''}
+        <div><strong>ပုံစံ (Format):</strong> ${info.format} • Check Digit: ${digitNote}</div>
+        <div><strong>Suffix:</strong> ${e.key} • <strong>အမြန်နှုန်း:</strong> ${avgGap} ms/char</div>
+        ${hadMm ? `<div style="color:#dc2626; font-weight:700; margin-top:4px;">⚠️ မြန်မာဂဏန်း ဝင်လာပါသည် — App က အလိုအလျောက် ပြောင်းပေးထားသော်လည်း Scanner သုံးချိန် Physical Keyboard ကို English (US) ပြောင်းထားရန် အကြံပြုပါသည်။</div>` : ''}
       `;
       playScanSound(clean.length >= 4 ? 'ok' : 'error');
       testInp.value = '';
@@ -738,7 +799,11 @@ export function openScannerTestModal({ toast, onPrefsChanged } = {}) {
     }
   });
 
-  modal.querySelector('#st-beep').onclick = () => { unlockScanAudio(); playScanSound('add'); };
+  modal.querySelector('#st-beep').onclick = () => {
+    unlockScanAudio();
+    playScanSound('add');
+  };
+
   modal.querySelector('#st-close').onclick = () => modal.remove();
   modal.querySelector('#st-save').onclick = () => {
     const next = saveScanPrefs({
@@ -757,7 +822,7 @@ export function openScannerTestModal({ toast, onPrefsChanged } = {}) {
 }
 
 // ============================================================================
-// 7. ISO/IEC 15420 EAN-13 & ISO/IEC 15417 Code 128B Bag Hang-Tag SVG Renderer
+// 7. ISO/IEC 15420 EAN-13 & ISO/IEC 15417 Code 128B Hang-Tag / Label Renderer
 // ============================================================================
 const EAN_L = ['0001101','0011001','0010011','0111101','0100011','0110001','0101111','0111011','0110111','0001011'];
 const EAN_G = ['0100111','0110011','0011011','0100001','0011101','0111001','0000101','0010001','0001001','0010111'];
@@ -787,7 +852,9 @@ function renderEAN13SVG(code) {
     bits += parity[i] === 'L' ? EAN_L[dig] : EAN_G[dig];
   }
   bits += '01010';
-  for (let i = 0; i < 6; i++) bits += EAN_R[Number(code[i + 7])];
+  for (let i = 0; i < 6; i++) {
+    bits += EAN_R[Number(code[i + 7])];
+  }
   bits += '101';
 
   const quiet = 11;
@@ -855,7 +922,7 @@ export function openLabelPrintModal({ items = [], businessName = 'Simple Bag POS
   modal.innerHTML = `
     <div class="modal-box wide">
       <div class="card-title">
-        <span>🏷️ အိတ် Hang-Tag / Barcode စတစ်ကာ ထုတ်ရန် (${valid.length} မျိုး)</span>
+        <span>🏷️ Barcode Hang-Tag / စတစ်ကာ ထုတ်ရန် (${valid.length} မျိုး)</span>
         <button id="lbl-close" class="btn btn-xs btn-outline">✕ ပိတ်မည်</button>
       </div>
       <div class="form-grid" style="margin-bottom:10px;">
@@ -873,11 +940,11 @@ export function openLabelPrintModal({ items = [], businessName = 'Simple Bag POS
       <div id="printable-labels" class="label-grid" style="max-height:50vh; overflow-y:auto; padding:4px; margin-bottom:10px;"></div>
 
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <button id="lbl-print" class="btn btn-primary" style="flex:1;">🖨️ Hang-Tag စတစ်ကာ Print ထုတ်မည်</button>
+        <button id="lbl-print" class="btn btn-primary" style="flex:1;">🖨️ Barcode စတစ်ကာ Print ထုတ်မည်</button>
         ${valid.length === 1 ? `<button id="lbl-dl-svg" class="btn btn-outline">⬇️ SVG သိမ်းမည်</button>` : ''}
       </div>
       <div class="cam-hint">
-        💡 Label Printer (သို့မဟုတ်) A4 စတစ်ကာစာရွက်ဖြင့် Print ထုတ်ပြီး ပြည်တွင်းလက်မှုအိတ်များ၊ Keychain များနှင့် မူရင်း Barcode မပါသော အိတ်များပေါ် ချိတ်ကပ်သုံးနိုင်ပါသည်။
+        💡 Wi-Fi / USB Label Printer (သို့မဟုတ်) A4 စတစ်ကာ/ကတ်ထူစာရွက်ဖြင့် Print ထုတ်ပြီး ပြည်တွင်းချုပ်အိတ်၊ ရှမ်း/ပုသိမ်အိတ်၊ ဇစ်/ကြိုးအပိုနှင့် ခရီးဆောင်အိတ် Hang-Tag များပေါ် ချိတ်ကပ်သုံးနိုင်ပါသည်။
       </div>
     </div>
   `;
@@ -895,8 +962,8 @@ export function openLabelPrintModal({ items = [], businessName = 'Simple Bag POS
         html.push(`
           <div class="barcode-label">
             ${showBiz ? `<div style="font-size:10px; font-weight:700; color:#4a044e;">${escapeHtml(businessName)}</div>` : ''}
-            <div style="font-size:11px; font-weight:800; line-height:1.25;">${escapeHtml(it.itemName)}</div>
-            <div style="font-size:9.5px; color:#475569;">${escapeHtml(it.brandName || '')}${showVariant && it.variant ? ` • ${escapeHtml(it.variant)}` : ''}</div>
+            <div style="font-size:11.5px; font-weight:800; line-height:1.25;">${escapeHtml(it.itemName)}</div>
+            ${showVariant && it.variant ? `<div style="font-size:10px; font-weight:700; color:#701a75;">${escapeHtml(it.variant)}</div>` : ''}
             ${svg}
             <div style="font-size:10.5px; font-family:'Courier New',monospace; letter-spacing:1px;">${escapeHtml(code)}</div>
             ${showPrice ? `<div style="font-size:12px; font-weight:800; margin-top:1px;">${priceText}</div>` : ''}
@@ -917,8 +984,13 @@ export function openLabelPrintModal({ items = [], businessName = 'Simple Bag POS
   modal.querySelector('#lbl-show-var').onchange = (e) => { showVariant = e.target.checked; draw(); };
   modal.querySelector('#lbl-show-price').onchange = (e) => { showPrice = e.target.checked; draw(); };
 
-  const cleanupPrint = () => { document.body.classList.remove('printing-labels'); };
-  const onAfterPrint = () => { cleanupPrint(); window.removeEventListener('afterprint', onAfterPrint); };
+  const cleanupPrint = () => {
+    document.body.classList.remove('printing-labels');
+  };
+  const onAfterPrint = () => {
+    cleanupPrint();
+    window.removeEventListener('afterprint', onAfterPrint);
+  };
 
   modal.querySelector('#lbl-print').onclick = () => {
     document.body.classList.add('printing-labels');
@@ -937,10 +1009,10 @@ export function openLabelPrintModal({ items = [], businessName = 'Simple Bag POS
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `BagTag_${code}.svg`;
+      a.download = `BagBarcode_${code}.svg`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      if (toast) toast(`BagTag_${code}.svg သိမ်းပြီးပါပြီ`);
+      if (toast) toast(`BagBarcode_${code}.svg သိမ်းပြီးပါပြီ`);
     };
   }
 
